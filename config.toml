@@ -37,6 +37,7 @@ annotationTool = "satty"
 #   "type"          Type pill (file type picker)
 #   "clipboard"     Clipboard pill
 #   "metadata"      Metadata pill
+#   "ratio"         Ratio pill and Shift+R
 # Example: hide = ["share", "ocr"]
 hide = []
 
@@ -190,6 +191,15 @@ randomName = false
 # jpegtran) and keeps the smallest, only if every pixel matches. Never makes
 # a file bigger. Lossy types (WebP, AVIF, HEIC, JXL) are left as they are.
 optimise = true
+
+[region]
+# Lock region drags to an aspect ratio: "free", or "W:H" such as "16:9",
+# "9:16", "1:1", "4:3", "21:9" (any numbers, e.g. "1.91:1"). The box is the
+# biggest of that ratio inside what you drag; a click without a drag takes
+# the biggest one centred on the monitor. Whole-number ratios are exact in
+# pixels (at scale 1 and 2; a fractional scale can be off by a pixel).
+# The Ratio button (or Shift+R) in the overlay changes it for that one screenshot.
+ratio = "free"
 
 [hooks]
 # Command to run after a screenshot is saved (leave empty to disable)

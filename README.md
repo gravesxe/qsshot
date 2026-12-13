@@ -29,6 +29,7 @@ Region and window capture, satty or gradia for editing, and KDE Connect sharing 
 ## Shortcuts
 
 - `r`: region mode
+- `shift + r`: pick an aspect ratio for the region (16:9, 9:16, 1:1, ...), for this screenshot
 - `w`: window mode
 - `s`: full screen (one monitor)
 - `a`: all monitors, combined into one image
@@ -225,6 +226,7 @@ Colours accept `#RRGGBB`, `#RRGGBBAA` (alpha last, as in CSS), `rgb(r, g, b)` an
 Mode (pick one):
   -m, --mode MODE      region (default), window, screen, all, all-separate
   -r, --region   -w, --window   --screen   -A, --all   -S, --all-separate
+  --ratio W:H          lock region drags to a ratio: 16:9, 9:16, 1:1, ... or free
 
 Actions (combine freely):
   -a, --action LIST    comma, + or space separated: edit, temp, share, upload, lens, ocr, translate
@@ -267,6 +269,7 @@ hyprquickframe-plus -f webp                # region, saved as WebP (this run onl
 hyprquickframe-plus --screen -f ask        # focused monitor, pick the type first
 hyprquickframe-plus -t -l --engines google,yandex,tineye   # region, search it on three engines
 hyprquickframe-plus -t -u --expiry 1h      # region, upload, copy the link, save nothing
+hyprquickframe-plus --ratio 9:16           # region locked to 9:16 (a phone story)
 ```
 
 It finds Quickshell as `quickshell`, `qs` or `noctalia-qs`, and finds `shell.qml` next to itself, in `~/.config/quickshell/HyprQuickFrame`, or in `/usr/share/hyprquickframe-plus`. Set `HQF_DIR` if yours lives elsewhere.
@@ -368,6 +371,7 @@ hide = ["share", "ocr"]
 | `type` | the Type pill |
 | `clipboard` | the Clipboard pill |
 | `metadata` | the Metadata pill |
+| `ratio` | the Ratio pill and `Shift+R` |
 
 A hidden item's key goes too (`k` for Share, and so on). Region, Window, Edit and Temp can't be hidden. Command-line flags still work: `hyprquickframe-plus --share` shares even with Share hidden, and its pill shows next to the bar so you can still turn it off. A hidden pill's setting keeps its `config.toml` value, so `hide = ["metadata"]` with `stripMetadata = true` always strips.
 
@@ -376,6 +380,18 @@ With Home Manager: `programs.hyprquickframe-plus.settings.gui.hide = [ "share" "
 ### Freeze
 
 By default the overlay shows a still of each monitor, so a video, a game or a menu stays exactly as it was when you pressed the key while you choose the area. With `freeze = false` the screens stay live under the dim and the capture is whatever is on screen when you click. Use it if you want to pick an area while something keeps moving, then catch it at the right moment. This is a config setting only: there is no button or flag for it. It applies straight away, like the rest of `config.toml`.
+
+### Aspect ratio
+
+```toml
+[region]
+# "free", or "W:H" such as "16:9", "9:16", "1:1"
+ratio = "free"
+```
+
+In region mode a **Ratio** pill shows above the bar. Click it (or press `Shift+R`) to pick Free, 1:1, 4:3, 3:2, 16:9, 21:9, 3:4, 2:3, 9:16 or 4:5 for this screenshot. Picking one switches to region mode. `--ratio 9:16` (or `HQF_RATIO=9:16`) sets the starting value for one run. Any `W:H` works in `config.toml` and `--ratio`, such as `1.91:1`.
+
+With a ratio on, the box is the biggest one of that ratio inside what you drag, anchored where you pressed. A click without a drag takes the biggest box of that ratio, centred on the monitor. Whole-number ratios grow in whole steps (16:9 in steps of 16×9 pixels), so the file is exactly that ratio at scale 1 and 2. At a fractional scale it can be off by a pixel.
 
 ### File type
 
@@ -623,6 +639,7 @@ Site and language are set in `config.toml` only. The text goes to the site in th
 - `HQF_ENGINES`: image search engines, same as `--engines`
 - `HQF_NAME`: `date` or `random`, same as `--name`
 - `HQF_EXPIRY`: `1h`, `12h`, `24h` or `72h`, same as `--expiry`
+- `HQF_RATIO`: `free` or `W:H`, same as `--ratio`
 - `HQF_OCR_PROVIDER`, `HQF_OCR_MODEL`, `HQF_OCR_ENDPOINT`, `HQF_OCR_PROMPT`, `HQF_OCR_API_KEY_ENV`, `HQF_OCR_TIMEOUT`, `HQF_OCR_TIDY`: override the `[ocr]` settings in `config.toml`
 - `QS_DISABLE_DMABUF=1`: fixes a blank overlay on Nvidia Vulkan (see Troubleshooting)
 

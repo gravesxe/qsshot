@@ -36,6 +36,16 @@ QtObject {
     property real selectionWidth: 0
     property real selectionHeight: 0
     property bool animateSelection: true
+    // Aspect ratio lock (width:height, e.g. 16 and 9); 0 = free. Whole-number
+    // ratios come in lowest terms, so the box grows in whole steps of
+    // ratioW x ratioH and stays exact in pixels.
+    property real ratioW: 0
+    property real ratioH: 0
+    readonly property bool ratioLocked: ratioW > 0 && ratioH > 0
+    // How far the pointer moved, before the ratio trims the box: a drag
+    // along one edge is still a drag, not a click
+    property real dragWidth: 0
+    property real dragHeight: 0
     property bool globalAnimations: true
 
     // originX/originY: top-left of the monitor the press happened on. An empty
@@ -58,15 +68,34 @@ QtObject {
         sel.targetY = y;
         sel.targetWidth = 0;
         sel.targetHeight = 0;
+        sel.dragWidth = 0;
+        sel.dragHeight = 0;
+    }
+
+    // Biggest box of the locked ratio inside w x h: [width, height]
+    function fit(w, h) {
+        if (!sel.ratioLocked)
+            return [w, h];
+
+        let k = Math.min(w / sel.ratioW, h / sel.ratioH);
+        if (Number.isInteger(sel.ratioW) && Number.isInteger(sel.ratioH))
+            k = Math.floor(k);
+
+        return [k * sel.ratioW, k * sel.ratioH];
     }
 
     function update(x, y) {
         sel.cursorX = x;
         sel.cursorY = y;
-        sel.targetX = Math.min(sel.startX, x);
-        sel.targetY = Math.min(sel.startY, y);
-        sel.targetWidth = Math.abs(x - sel.startX);
-        sel.targetHeight = Math.abs(y - sel.startY);
+        sel.dragWidth = Math.abs(x - sel.startX);
+        sel.dragHeight = Math.abs(y - sel.startY);
+        // With a ratio, the box is the biggest one that fits inside the
+        // dragged rectangle, anchored at the press point
+        const f = sel.fit(sel.dragWidth, sel.dragHeight);
+        sel.targetWidth = f[0];
+        sel.targetHeight = f[1];
+        sel.targetX = x < sel.startX ? sel.startX - f[0] : sel.startX;
+        sel.targetY = y < sel.startY ? sel.startY - f[1] : sel.startY;
     }
 
     function clear(originX, originY) {

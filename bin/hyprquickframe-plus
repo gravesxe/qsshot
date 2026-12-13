@@ -27,6 +27,10 @@ Mode (what to capture; pick one):
       --screen         Same as --mode screen
   -A, --all            Same as --mode all
   -S, --all-separate   Same as --mode all-separate
+      --ratio W:H      Lock region drags to an aspect ratio: 16:9, 9:16,
+                       1:1, 4:3, ... (any W:H), or free. Default: [region]
+                       ratio in config.toml (free). Shift+R in the
+                       overlay picks one for that screenshot only
 
   screen, all and all-separate capture straight away, with no click.
 
@@ -99,14 +103,14 @@ Examples:
   $PROG -l --engines google,yandex,tineye
                                  Region, search it on three engines
 
-Keys inside the overlay: r w s a A(shift+a) e t k u l L(shift+l) o y f c m n,
+Keys inside the overlay: r R(shift+r) w s a A(shift+a) e t k u l L(shift+l) o y f c m n,
 esc/q to quit.
 
 Environment:
   HQF_MODE, HQF_ACTION, HQF_FORMAT, HQF_CLIPBOARD, HQF_METADATA, HQF_ENGINES,
-  HQF_NAME, HQF_EXPIRY
+  HQF_NAME, HQF_EXPIRY, HQF_RATIO
                          Same as --mode, --action, --format, --clipboard,
-                         --metadata, --engines, --name and --expiry.
+                         --metadata, --engines, --name, --expiry and --ratio.
                          Options win.
   HQF_DIR                Directory holding shell.qml, if it is somewhere odd.
 
@@ -128,6 +132,7 @@ metadata=""
 engines=""
 name=""
 expiry=""
+ratio=""
 dry_run=0
 
 set_mode() {
@@ -191,6 +196,19 @@ set_engines() {
     engines="$e"
 }
 
+set_ratio() {
+    r=$(printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -d ' ')
+    case "$r" in
+        free) ratio=free; return ;;
+    esac
+    w=${r%%[:x/]*}; h=${r#*[:x/]}
+    case "$w" in ''|*[!0-9.]*|*.*.*|.*|*.) die "bad ratio '$1' (use W:H such as 16:9, or free)" ;; esac
+    case "$h" in ''|*[!0-9.]*|*.*.*|.*|*.) die "bad ratio '$1' (use W:H such as 16:9, or free)" ;; esac
+    [ "$w" != "$r" ] || die "bad ratio '$1' (use W:H such as 16:9, or free)"
+    awk -v w="$w" -v h="$h" 'BEGIN { exit !(w > 0 && h > 0) }' || die "bad ratio '$1' (both sides must be above 0)"
+    ratio="$w:$h"
+}
+
 set_expiry() {
     m=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
     case "$m" in
@@ -230,6 +248,8 @@ while [ $# -gt 0 ]; do
         -u|--upload) add_actions upload ;;
         --expiry) need_value "$1" $#; set_expiry "$2"; shift ;;
         --expiry=*) set_expiry "${1#*=}" ;;
+        --ratio) need_value "$1" $#; set_ratio "$2"; shift ;;
+        --ratio=*) set_ratio "${1#*=}" ;;
         -l|--lens) add_actions lens ;;
         -o|--ocr) add_actions ocr ;;
         -y|--translate) add_actions ocr; add_actions translate ;;
@@ -297,6 +317,7 @@ fi
 [ -z "$engines" ] || export HQF_ENGINES="$engines"
 [ -z "$name" ] || export HQF_NAME="$name"
 [ -z "$expiry" ] || export HQF_EXPIRY="$expiry"
+[ -z "$ratio" ] || export HQF_RATIO="$ratio"
 
 if [ "$dry_run" -eq 1 ]; then
     echo "HQF_MODE=${HQF_MODE:-}"
@@ -307,6 +328,7 @@ if [ "$dry_run" -eq 1 ]; then
     echo "HQF_ENGINES=${HQF_ENGINES:-}"
     echo "HQF_NAME=${HQF_NAME:-}"
     echo "HQF_EXPIRY=${HQF_EXPIRY:-}"
+    echo "HQF_RATIO=${HQF_RATIO:-}"
     echo "QS_DISABLE_DMABUF=${QS_DISABLE_DMABUF:-}"
     echo "run: ${qs:-quickshell} -p $shell_dir -n"
     exit 0

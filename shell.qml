@@ -27,7 +27,7 @@ Scope {
     property bool instantFired: false
     // GUI items [gui] hide can remove (with their keys). Region, Window, Edit
     // and Temp always stay. Command-line flags still work for hidden ones.
-    readonly property var hideableItems: ["lens", "share", "upload", "ocr", "translate", "screen", "all", "all-separate", "name", "type", "clipboard", "metadata"]
+    readonly property var hideableItems: ["lens", "share", "upload", "ocr", "translate", "screen", "all", "all-separate", "name", "type", "clipboard", "metadata", "ratio"]
     readonly property var hiddenItems: {
         const v = theme.guiHide;
         const want = (Array.isArray(v) ? v.map(String) : String(v || "").split(/[\s,+]+/)).map((e) => e.trim().toLowerCase()).filter((e) => e.length > 0);
@@ -97,6 +97,31 @@ Scope {
     // Upload to a temporary public host ([upload] in config.toml; Litterbox
     // by default). Off unless HQF_ACTION has "upload" or [upload] enabled.
     property bool uploadActive: envActions.indexOf("upload") !== -1 || theme.uploadEnabled
+    // Aspect ratio for region drags: "free" or "W:H". Default: HQF_RATIO
+    // (--ratio) > [region] ratio. The Ratio button (or Shift+R) picks one
+    // for this screenshot only. Any W:H works from config; the picker
+    // holds the common ones.
+    readonly property var ratioPresets: ["free", "1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16", "4:5"]
+    readonly property int ratioColumns: 5
+    readonly property string configuredRatio: normaliseRatio(Quickshell.env("HQF_RATIO") || theme.regionRatio)
+    property string chosenRatio: ""
+    readonly property string regionRatio: chosenRatio || configuredRatio
+    // [width, height] in lowest terms, or [0, 0] for free
+    readonly property var ratioParts: {
+        if (regionRatio === "free")
+            return [0, 0];
+
+        let w = Number(regionRatio.split(":")[0]), h = Number(regionRatio.split(":")[1]);
+        if (Number.isInteger(w) && Number.isInteger(h)) {
+            const gcd = (a, b) => b ? gcd(b, a % b) : a;
+            const g = gcd(w, h);
+            w /= g;
+            h /= g;
+        }
+        return [w, h];
+    }
+    property bool ratioPicking: false
+    property int ratioIndex: 0
     // How long the link lives: HQF_EXPIRY (--expiry) > [upload] expiry (24h).
     // The Keep button (shown while Upload is on) cycles it for this screenshot.
     readonly property var expiryChoices: ["1h", "12h", "24h", "72h"]
@@ -210,7 +235,7 @@ Scope {
     property bool formatPicking: false
     // Any picker is open (file type or search engines): other keys and the
     // selection are paused meanwhile
-    readonly property bool picking: formatPicking || enginePicking
+    readonly property bool picking: formatPicking || enginePicking || ratioPicking
     property var pendingCapture: null
     property int pickerIndex: 0
     property int connectivityStatus: 0
@@ -337,6 +362,40 @@ Scope {
         if (s !== "")
             console.warn("HyprQuickFrame: unknown upload expiry", e, "- using 24h");
         return "24h";
+    }
+
+    // "16:9", "16x9", "16/9" -> "16:9"; "free", "" or anything else -> "free"
+    function normaliseRatio(r) {
+        const s = String(r || "").trim().toLowerCase();
+        const m = s.match(/^(\d+(?:\.\d+)?)\s*[:x\/]\s*(\d+(?:\.\d+)?)$/);
+        if (m && Number(m[1]) > 0 && Number(m[2]) > 0)
+            return Number(m[1]) + ":" + Number(m[2]);
+
+        if (s !== "" && s !== "free")
+            console.warn("HyprQuickFrame: unknown ratio", r, "- using free");
+        return "free";
+    }
+
+    // Ratio picker (Ratio button or Shift+R). Picking one switches to Region.
+    function openRatios() {
+        const i = ratioPresets.indexOf(regionRatio);
+        ratioIndex = i === -1 ? 0 : i;
+        formatPicking = false;
+        enginePicking = false;
+        ratioPicking = true;
+    }
+
+    function ratioMove(step) {
+        ratioIndex = (ratioIndex + step + ratioPresets.length) % ratioPresets.length;
+    }
+
+    function pickRatio(i) {
+        if (!ratioPicking || i < 0 || i >= ratioPresets.length)
+            return ;
+
+        chosenRatio = ratioPresets[i];
+        ratioPicking = false;
+        mode = "region";
     }
 
     function cycleExpiry() {
@@ -1276,6 +1335,8 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
         id: regionSelection
 
         globalAnimations: root.theme.animations
+        ratioW: root.ratioParts[0]
+        ratioH: root.ratioParts[1]
     }
 
     Process {
@@ -1427,6 +1488,8 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
                         root.cancelPick();
                     else if (root.enginePicking)
                         root.cancelEngines();
+                    else if (root.ratioPicking)
+                        root.ratioPicking = false;
                     else
                         Qt.quit();
                 }
@@ -1481,6 +1544,43 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
                 sequences: ["Return", "Enter"]
                 enabled: root.enginePicking
                 onActivated: root.confirmEngines()
+            }
+
+            // Ratio picker keys (same reason as above)
+            Shortcut {
+                sequences: ["Left", "Backtab"]
+                enabled: root.ratioPicking
+                onActivated: root.ratioMove(-1)
+            }
+
+            Shortcut {
+                sequences: ["Right", "Tab"]
+                enabled: root.ratioPicking
+                onActivated: root.ratioMove(1)
+            }
+
+            Shortcut {
+                sequence: "Up"
+                enabled: root.ratioPicking
+                onActivated: root.ratioMove(-root.ratioColumns)
+            }
+
+            Shortcut {
+                sequence: "Down"
+                enabled: root.ratioPicking
+                onActivated: root.ratioMove(root.ratioColumns)
+            }
+
+            Shortcut {
+                sequences: ["Return", "Enter", "Space"]
+                enabled: root.ratioPicking
+                onActivated: root.pickRatio(root.ratioIndex)
+            }
+
+            Shortcut {
+                sequence: "Shift+R"
+                enabled: !root.capturing && !root.picking && root.shown("ratio")
+                onActivated: root.openRatios()
             }
 
             Shortcut {
@@ -1965,6 +2065,16 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
                 }
 
                 FileTypeButton {
+                    visible: root.mode === "region" && root.shown("ratio")
+                    theme: overlay.themeRef
+                    title: "Ratio"
+                    label: root.regionRatio === "free" ? "Free" : root.regionRatio
+                    tipKey: "Shift+R"
+                    tipDescription: "Lock the region to an aspect ratio (16:9, 9:16, 1:1, ...) or leave it Free. A click without a drag takes the biggest box of that ratio, centred. Click to pick; the default comes from config.toml."
+                    onClicked: root.openRatios()
+                }
+
+                FileTypeButton {
                     visible: root.lensActive
                     theme: overlay.themeRef
                     title: "Search"
@@ -2022,6 +2132,25 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
                     root.pickFormat(i);
                 }
                 onCancelled: root.cancelPick()
+            }
+
+            FormatPicker {
+                anchors.fill: parent
+                z: 100
+                visible: root.ratioPicking && overlay.isFocused
+                title: "Aspect ratio for the region"
+                hint: "Enter to choose · Esc or right-click to close · any W:H in config.toml or --ratio"
+                theme: overlay.themeRef
+                formats: root.ratioPresets.map((r) => r === "free" ? "Free" : r)
+                columns: root.ratioColumns
+                index: root.ratioIndex
+                onHovered: (i) => {
+                    root.ratioIndex = i;
+                }
+                onChosen: (i) => {
+                    root.pickRatio(i);
+                }
+                onCancelled: root.ratioPicking = false
             }
 
             // Pointer tracking for the whole overlay. Attached to the window's

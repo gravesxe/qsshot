@@ -197,14 +197,20 @@ Item {
                 root.clearSelection();
                 return ;
             }
-            if (s.targetWidth < 5 && s.targetHeight < 5) {
+            if (s.dragWidth < 5 && s.dragHeight < 5) {
                 // A click without a real drag captures the whole monitor,
                 // unless a drag is required (the capture would be uploaded).
+                // With a ratio: the biggest box of it, centred.
                 if (root.requireDrag) {
                     root.clearSelection();
                     return ;
                 }
-                root.regionSelected(0, 0, root.width, root.height);
+                const f = s.fit(root.width, root.height);
+                root.regionSelected(Math.round((root.width - f[0]) / 2), Math.round((root.height - f[1]) / 2), Math.round(f[0]), Math.round(f[1]));
+            } else if (s.targetWidth < 1 || s.targetHeight < 1) {
+                // Dragged along one edge with a ratio on: no box at all
+                root.clearSelection();
+                return ;
             } else {
                 const lx = s.targetX - root.offsetX;
                 const ly = s.targetY - root.offsetY;

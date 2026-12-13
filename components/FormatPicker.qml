@@ -8,7 +8,8 @@
 // File type picker: opened from the Type button (or F), and before each
 // capture when [save] format = "ask". A full-screen layer
 // that eats clicks (so the selection underneath can't change) with a grid of
-// common formats in the middle. Every format ImageMagick can write still works
+// common formats in the middle. Also used for the aspect ratio picker
+// (Ratio button or Shift+R), with ratios as the "formats". Every format ImageMagick can write still works
 // from config.toml or --format; this grid only holds the common ones.
 //
 // Keyboard (arrows, Enter, Escape) is handled by Shortcuts in shell.qml:
@@ -29,6 +30,7 @@ Item {
     property int index: 0
     property int columns: 5
     property string title: "File type for this screenshot"
+    property string hint: "Enter to choose · Esc or right-click to close · default and more types in config.toml"
 
     signal hovered(int index)
     signal chosen(int index)
@@ -166,7 +168,7 @@ Item {
             anchors.top: grid.bottom
             anchors.topMargin: 14
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "Enter to choose · Esc or right-click to close · default and more types in config.toml"
+            text: root.hint
             color: root.theme ? root.theme.barText : "white"
             opacity: 0.7
             font.pixelSize: 12
