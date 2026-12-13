@@ -1,6 +1,8 @@
 # qsshot
 
-My fork of [HyprQuickFrame](https://github.com/Ronin-CK/HyprQuickFrame), a Quickshell screenshot tool for Hyprland. It adds multi-monitor capture, image search (Google Lens, Yandex, TinEye and more), local OCR with an optional translation step, optional upload for a link, and actions you can combine.
+fork of [HyprQuickFrame](https://github.com/Ronin-CK/HyprQuickFrame)
+
+a fully-featured Quickshell screenshot tool for Hyprland. you'll never need another screenshot tool.
 
 ![License](https://img.shields.io/badge/License-MIT-blue.svg)
 ![Wayland](https://img.shields.io/badge/Wayland-Native-green.svg)
@@ -10,23 +12,15 @@ My fork of [HyprQuickFrame](https://github.com/Ronin-CK/HyprQuickFrame), a Quick
 
 ## What this fork adds
 
-Multi-monitor capture stitches all monitors into one image, or saves one image per monitor (`a` and `shift + a`). Region drags can cross monitor edges.
-
-Image search opens one or more engines (Google Lens, Yandex, Bing, TinEye, Lenso.ai, Baidu, Sogou, Shutterstock) in your browser with the screenshot on the clipboard. Nothing uploads by itself; you paste it yourself.
-
-Upload (off by default) puts the screenshot on a temporary public host and copies the link, so it embeds in Discord and other apps. Litterbox is the default host; links last 1, 12, 24 or 72 hours. Any other host with an upload API works too, your own included. With Upload on, image search uses the link where the engine allows it, so there is nothing to paste.
-
-OCR copies the text from a screenshot. Maths comes out as LaTeX and code as code blocks. It runs on a local model (Ollama, `deepseek-ocr:3b` by default) or any OpenAI-compatible server.
-
-Translate opens the OCR text in Google Translate, Bing Translator or DeepL in your browser.
-
-Upscale (off by default) makes small screenshots bigger and sharper with Upscayl's AI upscaler, before anything else uses them.
-
-Edit, Temp, Share, Upload, Lens, OCR and Translate can all be on at once.
-
-Hover tips show a name and key after 1 second over icon buttons, then a description after 2 seconds.
-
-Region and window capture, satty or gradia for editing, and KDE Connect sharing from the original project still work.
+- multi-monitor capture stitches all monitors into one image, or saves one image per monitor (`a` and `shift + a`). region drags can cross monitor edges.
+- image search opens one or more engines (Google Lens, Yandex, Bing, TinEye, Lenso.ai, Baidu, Sogou, Shutterstock) in your browser with the screenshot on the clipboard. nothing uploads by itself; you paste it yourself.
+- upload (off by default) puts the screenshot on a temporary public host and copies the link, so it embeds in Discord and other apps. Litterbox is the default host; links last 1, 12, 24 or 72 hours. any other host with an upload API works too, your own included. with Upload on, image search uses the link where the engine allows it, so there is nothing to paste.
+- OCR copies the text from a screenshot. maths comes out as LaTeX and code as code blocks. it runs on a local model (Ollama, `deepseek-ocr:3b` by default) or any OpenAI-compatible server.
+- translate opens the OCR text in Google Translate, Bing Translator or DeepL in your browser.
+- upscale (off by default) makes small screenshots bigger and sharper with Upscayl's AI upscaler, before anything else uses them.
+- edit, Temp, Share, Upload, Lens, OCR and Translate can all be on at once.
+- hover tips show a name and key after 1 second over icon buttons, then a description after 2 seconds.
+- region and window capture, satty or gradia for editing, and KDE Connect sharing from the original project still work.
 
 ## Shortcuts
 
@@ -61,21 +55,21 @@ Every capture goes through the same steps:
 
 1. **Capture** into a private temp directory (`mktemp -d` under `$XDG_RUNTIME_DIR`, or `/tmp` if that is unset). It is deleted on exit.
 2. **Upscale** (optional) with upscayl-bin, if the image is small or Upscale is set to always (see [Upscale](#upscale)). Every later step gets the bigger image.
-3. **Edit** (optional) in satty. Copy or press Enter to keep the result, or `Ctrl+S` to save. Closing satty without either drops that image.
+3. **Edit** (optional) in satty. Copy or press Enter to keep the result, or `ctrl + S` to save. Closing satty without either drops that image.
 4. **Clipboard:** with OCR on and Clipboard on Text, this step is skipped and OCR copies its text later. Otherwise the image is copied in the chosen file type, together with a PNG and the file itself, so it pastes in any app (see [Pasting in any app](#pasting-in-any-app)). In path mode this step comes after Save, and the file's path is copied as text instead. With None it is skipped (see [Clipboard: image, path, text or none](#clipboard-image-path-text-or-none)). With Upload on it gets the link instead, after the upload.
 5. **Save** to `~/Pictures/Screenshots` in the chosen file type (JPG by default, see [File type](#file-type)), unless Temp is on. Before that the file is shrunk losslessly and its metadata stripped (see [Metadata and lossless shrinking](#metadata-and-lossless-shrinking)).
 6. **Share** to your phone over KDE Connect. If no device answers, the notification says so.
 7. **Upload** (optional) to a temporary host, and copy the link (see [Upload](#upload)).
-8. **Lens** (image search) opens every chosen engine in your browser with the image on the clipboard. Press `Ctrl+V` in each page (see [Image search](#image-search)).
+8. **Lens** (image search) opens every chosen engine in your browser with the image on the clipboard. Press `ctrl + V` in each page (see [Image search](#image-search)).
 9. **OCR** copies the text and shows a preview. It runs after Share and Lens, so they still get the image. The Clipboard pill starts on Text: pick Image, Path or Link instead and the text is only in the preview. If no text is found, the image is copied instead. If Lens is also on, the text replaces the image only after you have pasted once in each engine's page, or after 5 minutes.
 10. **Translate** (optional) opens the text in a translation site in your browser (see [Translate](#translate)).
 11. One notification lists what happened.
 
 With Share, Upload, Lens or OCR on, a plain click in region mode does nothing. A stray click can't send the whole screen.
 
-`Shift+a` captures all monitors at the same instant, then opens each one in the editor in turn. Clipboard, Lens and OCR use the focused monitor's image. Share and Upload send every monitor's image.
+`shift + a` captures all monitors at the same instant, then opens each one in the editor in turn. Clipboard, Lens and OCR use the focused monitor's image. Share and Upload send every monitor's image.
 
-gradia is used only for Edit on its own (or with `Shift+a`). It starts detached, so the app can't wait for its result. If Temp, Share, Upload, Lens or OCR is also on, Edit uses satty.
+gradia is used only for Edit on its own (or with `shift + a`). It starts detached, so the app can't wait for its result. If Temp, Share, Upload, Lens or OCR is also on, Edit uses satty.
 
 ### Privacy
 
@@ -240,7 +234,7 @@ Actions (combine freely):
   -s, --share          send to your phone over KDE Connect
   -u, --upload         upload to a temporary public host and copy the link
   --expiry TIME        how long the link works: 1h, 12h, 24h or 72h
-  -l, --lens           image search: open the engines, paste with Ctrl+V
+  -l, --lens           image search: open the engines, paste with ctrl + V
                        (with -u, engines that can search by link do so)
   --engines LIST       engines for -l: google, yandex, bing, tineye, lenso,
                        baidu, sogou, shutterstock or all (comma separated)
@@ -364,22 +358,22 @@ Remove what you don't use from the overlay, for example Share if you don't use K
 hide = ["share", "ocr"]
 ```
 
-| id | Removes |
-| --- | --- |
-| `lens` | the Lens tab, its Search pill and `Shift+L` |
-| `share` | the Share tab |
-| `upload` | the Upload tab, its Keep pill and `u` |
-| `ocr` | the Text (OCR) tab |
-| `translate` | the Translate tab and `y` |
-| `screen` | the This screen button |
-| `all` | the All monitors, combined button |
-| `all-separate` | the All monitors, separate button |
-| `name` | the Name pill |
-| `type` | the Type pill |
-| `clipboard` | the Clipboard pill |
-| `metadata` | the Metadata pill |
-| `upscale` | the Upscale pill and `x` |
-| `ratio` | the Ratio pill and `Shift+R` |
+| id             | Removes                                       |
+| -------------- | --------------------------------------------- |
+| `lens`         | the Lens tab, its Search pill and `shift + L` |
+| `share`        | the Share tab                                 |
+| `upload`       | the Upload tab, its Keep pill and `u`         |
+| `ocr`          | the Text (OCR) tab                            |
+| `translate`    | the Translate tab and `y`                     |
+| `screen`       | the This screen button                        |
+| `all`          | the All monitors, combined button             |
+| `all-separate` | the All monitors, separate button             |
+| `name`         | the Name pill                                 |
+| `type`         | the Type pill                                 |
+| `clipboard`    | the Clipboard pill                            |
+| `metadata`     | the Metadata pill                             |
+| `upscale`      | the Upscale pill and `x`                      |
+| `ratio`        | the Ratio pill and `shift + R`                |
 
 A hidden item's key goes too (`k` for Share, and so on). Region, Window, Edit and Temp can't be hidden. Command-line flags still work: `qsshot --share` shares even with Share hidden, and its pill shows next to the bar so you can still turn it off. A hidden pill's setting keeps its `config.toml` value, so `hide = ["metadata"]` with `stripMetadata = true` always strips.
 
@@ -397,7 +391,7 @@ By default the overlay shows a still of each monitor, so a video, a game or a me
 ratio = "free"
 ```
 
-In region mode a **Ratio** pill shows above the bar. Click it (or press `Shift+R`) to pick Free, 1:1, 4:3, 3:2, 16:9, 21:9, 3:4, 2:3, 9:16 or 4:5 for this screenshot. Picking one switches to region mode. `--ratio 9:16` (or `HQF_RATIO=9:16`) sets the starting value for one run. Any `W:H` works in `config.toml` and `--ratio`, such as `1.91:1`.
+In region mode a **Ratio** pill shows above the bar. Click it (or press `shift + R`) to pick Free, 1:1, 4:3, 3:2, 16:9, 21:9, 3:4, 2:3, 9:16 or 4:5 for this screenshot. Picking one switches to region mode. `--ratio 9:16` (or `HQF_RATIO=9:16`) sets the starting value for one run. Any `W:H` works in `config.toml` and `--ratio`, such as `1.91:1`.
 
 With a ratio on, the box is the biggest one of that ratio inside what you drag, anchored where you pressed. A click without a drag takes the biggest box of that ratio, centred on the monitor. Whole-number ratios grow in whole steps (16:9 in steps of 16×9 pixels), so the file is exactly that ratio at scale 1 and 2. At a fractional scale it can be off by a pixel.
 
@@ -445,7 +439,7 @@ The **Clipboard** button next to Type (or `c`) cycles Image → Path → None fo
 
 None copies nothing and only saves. It can't be picked while Temp or Lens is on: with Temp nothing would be kept at all, and image search needs the image on the clipboard to paste. Turning Temp or Lens on while None is set switches it to Image, and it stays Image if you turn them off again. With OCR on, None copies nothing at all; the text is only in the preview.
 
-In path mode the clipboard gets the saved file's path. With several monitors (`Shift+a`) it gets every path, one per line. With Temp nothing goes to `~/Pictures`, so the file is kept in `$TMPDIR/qsshot-<uid>/` (`/tmp/...` by default) and that path is copied. The folder is private to you; files in it are removed after a day, and the system clears it like the rest of `/tmp`.
+In path mode the clipboard gets the saved file's path. With several monitors (`shift + a`) it gets every path, one per line. With Temp nothing goes to `~/Pictures`, so the file is kept in `$TMPDIR/qsshot-<uid>/` (`/tmp/...` by default) and that path is copied. The folder is private to you; files in it are removed after a day, and the system clears it like the rest of `/tmp`.
 
 - With Lens, the image is on the clipboard for one paste in each engine's page, then the path comes back (or after 5 minutes).
 - With Share, the phone gets the file but not the clipboard, since a local path is no use there.
@@ -464,7 +458,7 @@ Translate with DeepL, or with text too long for the page address, needs the text
 randomName = false
 ```
 
-Screenshots are named `screenshot-<date>_<time>` by default (with the monitor name added for `Shift+a`). With `randomName` on they get 5 to 10 random letters and digits instead, such as `k3v9x0q.jpg`, so the name says nothing about when you took it. This applies to the saved file, the file on the clipboard (what Discord or a browser shows when you paste it) and a copied path, Temp included. With `Shift+a` each monitor gets its own name.
+Screenshots are named `screenshot-<date>_<time>` by default (with the monitor name added for `shift + a`). With `randomName` on they get 5 to 10 random letters and digits instead, such as `k3v9x0q.jpg`, so the name says nothing about when you took it. This applies to the saved file, the file on the clipboard (what Discord or a browser shows when you paste it) and a copied path, Temp included. With `shift + a` each monitor gets its own name.
 
 The **Name** button, first in the row above the bar (or `n`), switches between Date and Random for this screenshot only. `--name random` (or `HQF_NAME=random`) sets the starting value for one run. The post-save hook's `%t` placeholder is still the date and time.
 
@@ -480,7 +474,7 @@ optimise = true
 
 **Metadata.** A plain grim capture has none, but ImageMagick writes the capture date and time into PNGs, and an editor may add its own tags. With `stripMetadata` on, everything that leaves the app has them removed: the saved file, the clipboard, KDE Connect, the upload and the image you paste into image search. The **Metadata** button next to Clipboard (or `m`) switches between Strip and Keep for this screenshot only. `--metadata keep` (or `HQF_METADATA=keep`) sets the starting value for one run.
 
-**Lossless shrinking.** With `optimise` on, each file is re-encoded in a few lossless ways, and the smallest one is kept, but only if it is smaller than the normal file *and* ImageMagick confirms every pixel is identical. If neither holds, the normal file is kept as it is, so a file never gets bigger or changes how it looks. What it tries:
+**Lossless shrinking.** With `optimise` on, each file is re-encoded in a few lossless ways, and the smallest one is kept, but only if it is smaller than the normal file _and_ ImageMagick confirms every pixel is identical. If neither holds, the normal file is kept as it is, so a file never gets bigger or changes how it looks. What it tries:
 
 - PNG: `oxipng` if installed (usually 5 to 20% smaller), otherwise ImageMagick at maximum compression
 - TIFF: Zip and LZW compression (the default is none; often 70% smaller)
@@ -534,7 +528,7 @@ While Upload is on, a **Keep** pill joins the row above the bar. Click it to cyc
 
 - The Clipboard pill starts on **Link**. You can still switch it to Image or Path; the link is then only in the notification.
 - With Temp, nothing is saved, but the upload still happens.
-- With several monitors (`Shift+a`), every image is uploaded and the links are copied one per line.
+- With several monitors (`shift + a`), every image is uploaded and the links are copied one per line.
 - With OCR on too, the pill starts on Text. Switch it to Link to copy the link.
 - If the upload fails, the image is copied instead and the notification says why.
 
@@ -567,7 +561,7 @@ The upload uses `http_proxy`, `https_proxy` and `no_proxy` like OCR does. It nee
 
 ### Image search
 
-The Lens action (`l`) opens image search engines in your browser and puts the screenshot on the clipboard. Press `Ctrl+V` in each page to search it. The engines to open are set in `config.toml`, as a list:
+The Lens action (`l`) opens image search engines in your browser and puts the screenshot on the clipboard. Press `ctrl + V` in each page to search it. The engines to open are set in `config.toml`, as a list:
 
 ```toml
 [search]
@@ -575,18 +569,18 @@ The Lens action (`l`) opens image search engines in your browser and puts the sc
 engines = ["google"]
 ```
 
-| Engine | id | In the page | With Upload on |
-| --- | --- | --- | --- |
-| Google Lens | `google` | `Ctrl+V` | searches by link |
-| Yandex Images | `yandex` | `Ctrl+V` | searches by link |
-| Bing Visual Search | `bing` | `Ctrl+V` | searches by link |
-| TinEye | `tineye` | `Ctrl+V` | searches by link |
-| Lenso.ai | `lenso` | `Ctrl+V` | `Ctrl+V` |
-| Baidu | `baidu` | `Ctrl+V` | `Ctrl+V` |
-| Sogou | `sogou` | click the camera icon, then `Ctrl+V` | searches by link |
-| Shutterstock | `shutterstock` | click "Search by image", then `Ctrl+V` | same as without |
+| Engine             | id             | In the page                              | With Upload on   |
+| ------------------ | -------------- | ---------------------------------------- | ---------------- |
+| Google Lens        | `google`       | `ctrl + V`                               | searches by link |
+| Yandex Images      | `yandex`       | `ctrl + V`                               | searches by link |
+| Bing Visual Search | `bing`         | `ctrl + V`                               | searches by link |
+| TinEye             | `tineye`       | `ctrl + V`                               | searches by link |
+| Lenso.ai           | `lenso`        | `ctrl + V`                               | `ctrl + V`       |
+| Baidu              | `baidu`        | `ctrl + V`                               | `ctrl + V`       |
+| Sogou              | `sogou`        | click the camera icon, then `ctrl + V`   | searches by link |
+| Shutterstock       | `shutterstock` | click "Search by image", then `ctrl + V` | same as without  |
 
-With Lens on, a **Search** button joins the pills above the bar and shows the engines (`Google Lens`, `Yandex +2`, `All`). Click it (or press `Shift+L`) to open a list where you can tick any number of engines, or All. Arrow keys or `Tab` move, `Space` ticks, `Enter` confirms (and turns Lens on, if `Shift+L` opened the list), `Esc` or right-click closes. The choice applies to this screenshot only; the next one starts from `config.toml` again. `--engines google,yandex` (or `HQF_ENGINES`) sets the starting list for one run.
+With Lens on, a **Search** button joins the pills above the bar and shows the engines (`Google Lens`, `Yandex +2`, `All`). Click it (or press `shift + L`) to open a list where you can tick any number of engines, or All. Arrow keys or `Tab` move, `Space` ticks, `Enter` confirms (and turns Lens on, if `shift + L` opened the list), `Esc` or right-click closes. The choice applies to this screenshot only; the next one starts from `config.toml` again. `--engines google,yandex` (or `HQF_ENGINES`) sets the starting list for one run.
 
 The image stays on the clipboard until you copy something else, so you can paste it in every page, and again later. Two cases need the clipboard back afterwards:
 
@@ -595,7 +589,7 @@ The image stays on the clipboard until you copy something else, so you can paste
 
 If you don't paste in every page, they take over after 5 minutes. Clipboard None isn't available with Lens, since there would be nothing to paste.
 
-With Upload on, engines that can search by link get the uploaded link in the page address, and the results load with nothing to paste. The picker marks them "by link, no paste". The rest still need `Ctrl+V`: the image is offered for one paste in each of their pages, then the link comes back. If the upload fails, every engine falls back to pasting.
+With Upload on, engines that can search by link get the uploaded link in the page address, and the results load with nothing to paste. The picker marks them "by link, no paste". The rest still need `ctrl + V`: the image is offered for one paste in each of their pages, then the link comes back. If the upload fails, every engine falls back to pasting.
 
 Every engine opens its own tab. Without Upload, each one sees the image only when you paste it there (see [Privacy](#privacy)).
 
@@ -630,7 +624,7 @@ With `tidy` on (the default) the text is also tidied, line by line:
 - Markdown heading marks go: `## Note` becomes `Note` (`Note` with an `===` underline too). The prompt for general models also asks for no headings.
 - Runs of spaces inside a line become one space, and spaces at the start and end of lines go. Tabs and odd spaces (no-break, thin, ...) count as spaces.
 - Indentation that is part of the layout stays: list items keep their nesting, and only the indent every line of a paragraph shares is removed.
-- Code blocks (```` ``` ```` or `~~~` fences) and `` `inline code` `` keep their spacing; only spaces at line ends are removed there.
+- Code blocks (` ``` ` or `~~~` fences) and `` `inline code` `` keep their spacing; only spaces at line ends are removed there.
 
 Set `tidy = false` to get the model's text as it is. To test a model without opening the overlay:
 
@@ -654,11 +648,11 @@ language = "en"
 
 The source language is detected by the site. The text is still copied as usual.
 
-| Site | id | What happens |
-| --- | --- | --- |
-| Google Translate | `google` | opens with the text filled in and translated |
-| Bing Translator | `bing` | opens with the text filled in and translated |
-| DeepL | `deepl` | opens empty: press `Ctrl+V`. DeepL ignores text in the address unless the source language is given, and it uses the target language you last picked on the site |
+| Site             | id       | What happens                                                                                                                                                      |
+| ---------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google Translate | `google` | opens with the text filled in and translated                                                                                                                      |
+| Bing Translator  | `bing`   | opens with the text filled in and translated                                                                                                                      |
+| DeepL            | `deepl`  | opens empty: press `ctrl + V`. DeepL ignores text in the address unless the source language is given, and it uses the target language you last picked on the site |
 
 Text too long for a page address (a few thousand letters, fewer in scripts such as Chinese or Arabic) opens the page empty too, ready to paste, and the notification says so. Language codes differ a little between sites for some languages: Chinese is `zh-CN` on Google and `zh-Hans` on Bing.
 

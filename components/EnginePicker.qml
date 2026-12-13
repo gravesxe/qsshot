@@ -5,7 +5,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-// Image search engine picker: opened from the Search button (or Shift+L).
+// Image search engine picker: opened from the Search button (or shift + L).
 // Tick any number of engines; row 0 ticks them all. Like FormatPicker it is a
 // full-screen layer that eats clicks, and the keyboard (arrows, Tab, Space,
 // Enter, Escape) is handled by Shortcuts in shell.qml, which also keeps the

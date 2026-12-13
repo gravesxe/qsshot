@@ -25,7 +25,7 @@ annotationTool = "satty"
 # Remove items you don't use from the overlay. Their keys go too; command-line
 # flags (--share, --lens, --screen, ...) still work. Region, Window, Edit and
 # Temp always stay. Any of:
-#   "lens"          Lens tab (image search; its Search pill and Shift+L too)
+#   "lens"          Lens tab (image search; its Search pill and shift + L too)
 #   "share"         Share tab (KDE Connect)
 #   "upload"        Upload tab, its Keep pill and the U key
 #   "ocr"           Text tab (OCR)
@@ -38,7 +38,7 @@ annotationTool = "satty"
 #   "clipboard"     Clipboard pill
 #   "metadata"      Metadata pill
 #   "upscale"       Upscale pill and X
-#   "ratio"         Ratio pill and Shift+R
+#   "ratio"         Ratio pill and shift + R
 # Example: hide = ["share", "ocr"]
 hide = []
 
@@ -153,7 +153,7 @@ timeout = 120
 # Any of: "google" (Google Lens), "yandex", "bing", "tineye", "lenso",
 # "baidu", "sogou" (click the camera icon first), "shutterstock" (click
 # "Search by image" first), or "all".
-# The Search button (or Shift+L) in the overlay changes them for that one screenshot.
+# The Search button (or shift + L) in the overlay changes them for that one screenshot.
 engines = ["google"]
 
 [save]
@@ -199,7 +199,7 @@ optimise = true
 # biggest of that ratio inside what you drag; a click without a drag takes
 # the biggest one centred on the monitor. Whole-number ratios are exact in
 # pixels (at scale 1 and 2; a fractional scale can be off by a pixel).
-# The Ratio button (or Shift+R) in the overlay changes it for that one screenshot.
+# The Ratio button (or shift + R) in the overlay changes it for that one screenshot.
 ratio = "free"
 
 [upscale]

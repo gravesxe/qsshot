@@ -9,7 +9,7 @@
 // capture when [save] format = "ask". A full-screen layer
 // that eats clicks (so the selection underneath can't change) with a grid of
 // common formats in the middle. Also used for the aspect ratio picker
-// (Ratio button or Shift+R), with ratios as the "formats". Every format ImageMagick can write still works
+// (Ratio button or shift + R), with ratios as the "formats". Every format ImageMagick can write still works
 // from config.toml or --format; this grid only holds the common ones.
 //
 // Keyboard (arrows, Enter, Escape) is handled by Shortcuts in shell.qml:

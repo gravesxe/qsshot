@@ -29,7 +29,7 @@ Mode (what to capture; pick one):
   -S, --all-separate   Same as --mode all-separate
       --ratio W:H      Lock region drags to an aspect ratio: 16:9, 9:16,
                        1:1, 4:3, ... (any W:H), or free. Default: [region]
-                       ratio in config.toml (free). Shift+R in the
+                       ratio in config.toml (free). shift + R in the
                        overlay picks one for that screenshot only
 
   screen, all and all-separate capture straight away, with no click.
@@ -53,7 +53,7 @@ Actions (what to do with the capture; combine freely):
       --engines LIST   Image search engines for -l, separated by commas:
                        google, yandex, bing, tineye, lenso, baidu, sogou,
                        shutterstock, or all. Default: [search] engines in
-                       config.toml (google). Shift+L in the overlay
+                       config.toml (google). shift + L in the overlay
                        picks them for that screenshot only
   -o, --ocr            Copy the text in the image instead of the image
   -y, --translate      After OCR (turned on too), open the text in Google
@@ -109,7 +109,7 @@ Examples:
   $PROG -l --engines google,yandex,tineye
                                  Region, search it on three engines
 
-Keys inside the overlay: r R(shift+r) w s a A(shift+a) e t k u l L(shift+l) o y f c m n x,
+Keys inside the overlay: r R(shift + r) w s a A(shift + a) e t k u l L(shift + l) o y f c m n x,
 esc/q to quit.
 
 Environment:

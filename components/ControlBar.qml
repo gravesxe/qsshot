@@ -73,7 +73,7 @@ Rectangle {
             "label": "Lens",
             "hint": "Image search",
             "key": "L",
-            "desc": "Open image search (Google Lens, Yandex, TinEye, ...) in your browser with the capture on the clipboard. Press Ctrl+V there to search. Shift+L picks the engines."
+            "desc": "Open image search (Google Lens, Yandex, TinEye, ...) in your browser with the capture on the clipboard. Press Ctrl+V there to search. shift + L picks the engines."
         },
         "ocr": {
             "icon": "\u{F113D}",
@@ -106,7 +106,7 @@ Rectangle {
         "allSeparate": {
             "icon": "󰋹",
             "hint": "All monitors, separate",
-            "key": "Shift+A",
+            "key": "shift + A",
             "desc": "Capture every monitor at the same moment, one image each. Clipboard, Lens and OCR use the focused monitor."
         }
     })

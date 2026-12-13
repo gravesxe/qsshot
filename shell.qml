@@ -98,7 +98,7 @@ Scope {
     // by default). Off unless HQF_ACTION has "upload" or [upload] enabled.
     property bool uploadActive: envActions.indexOf("upload") !== -1 || theme.uploadEnabled
     // Aspect ratio for region drags: "free" or "W:H". Default: HQF_RATIO
-    // (--ratio) > [region] ratio. The Ratio button (or Shift+R) picks one
+    // (--ratio) > [region] ratio. The Ratio button (or shift + R) picks one
     // for this screenshot only. Any W:H works from config; the picker
     // holds the common ones.
     readonly property var ratioPresets: ["free", "1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16", "4:5"]
@@ -391,7 +391,7 @@ Scope {
         return "free";
     }
 
-    // Ratio picker (Ratio button or Shift+R). Picking one switches to Region.
+    // Ratio picker (Ratio button or shift + R). Picking one switches to Region.
     function openRatios() {
         const i = ratioPresets.indexOf(regionRatio);
         ratioIndex = i === -1 ? 0 : i;
@@ -1658,13 +1658,13 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
             }
 
             Shortcut {
-                sequence: "Shift+R"
+                sequence: "shift + R"
                 enabled: !root.capturing && !root.picking && root.shown("ratio")
                 onActivated: root.openRatios()
             }
 
             Shortcut {
-                sequence: "Shift+L"
+                sequence: "shift + L"
                 enabled: !root.capturing && !root.picking && root.shown("lens")
                 onActivated: root.openEngines()
             }
@@ -1712,7 +1712,7 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
             }
 
             Shortcut {
-                sequence: "Shift+A"
+                sequence: "shift + A"
                 enabled: !root.capturing && !root.picking && root.shown("all-separate")
                 onActivated: root.captureAllSeparate()
             }
@@ -1954,7 +1954,7 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
                 tipTheme: overlay.themeRef
                 tipTitle: "Image search"
                 tipKey: "L"
-                tipText: "Opens " + root.searchEngines.map((id) => root.engineById(id).name).join(", ") + " in your browser with the capture on the clipboard; press Ctrl+V in each. Shift+L picks the engines. Click to turn off."
+                tipText: "Opens " + root.searchEngines.map((id) => root.engineById(id).name).join(", ") + " in your browser with the capture on the clipboard; press Ctrl+V in each. shift + L picks the engines. Click to turn off."
 
                 visible: overlay.isFocused && !root.capturing && !root.picking
                 active: root.lensActive
@@ -2171,7 +2171,7 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
                     theme: overlay.themeRef
                     title: "Ratio"
                     label: root.regionRatio === "free" ? "Free" : root.regionRatio
-                    tipKey: "Shift+R"
+                    tipKey: "shift + R"
                     tipDescription: "Lock the region to an aspect ratio (16:9, 9:16, 1:1, ...) or leave it Free. A click without a drag takes the biggest box of that ratio, centred. Click to pick; the default comes from config.toml."
                     onClicked: root.openRatios()
                 }
@@ -2181,7 +2181,7 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
                     theme: overlay.themeRef
                     title: "Search"
                     label: root.enginesLabel()
-                    tipKey: "Shift+L"
+                    tipKey: "shift + L"
                     tipDescription: "Which image search engines the Lens action opens. Click to pick any number of them. The default comes from config.toml."
                     onClicked: root.openEngines()
                 }
