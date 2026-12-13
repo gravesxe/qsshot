@@ -120,7 +120,7 @@ sudo dnf install grim ImageMagick wl-clipboard libnotify satty oxipng libjpeg-tu
 ### Manual
 
 ```bash
-git clone https://github.com/gravesxe/hyprquickframe-plus ~/.local/share/qsshot
+git clone https://github.com/gravesxe/qsshot ~/.local/share/qsshot
 mkdir -p ~/.local/bin
 ln -s ~/.local/share/qsshot/bin/qsshot ~/.local/bin/qsshot
 qsshot
@@ -141,13 +141,13 @@ The repo has a `flake.nix`. It wraps Quickshell and all runtime tools.
 Run it directly:
 
 ```bash
-nix run github:gravesxe/hyprquickframe-plus
+nix run github:gravesxe/qsshot
 ```
 
 Or add it as a flake input:
 
 ```nix
-inputs.qsshot.url = "github:gravesxe/hyprquickframe-plus";
+inputs.qsshot.url = "github:gravesxe/qsshot";
 ```
 
 Then add `inputs.qsshot.packages.${pkgs.system}.default` to your packages.

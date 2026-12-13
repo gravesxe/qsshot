@@ -176,7 +176,7 @@
 
           meta = with pkgs.lib; {
             description = "Quickshell-based screenshot utility for Hyprland";
-            homepage = "https://github.com/gravesxe/hyprquickframe-plus";
+            homepage = "https://github.com/gravesxe/qsshot";
             license = licenses.mit;
             platforms = platforms.linux;
             mainProgram = "qsshot";
