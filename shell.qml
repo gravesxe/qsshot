@@ -838,7 +838,7 @@ Scope {
     }
 
     // Private 0700 dir on tmpfs ($XDG_RUNTIME_DIR), removed when the script ends.
-    readonly property string scratchDirCmd: "hqf_dir=$(mktemp -d \"${XDG_RUNTIME_DIR:-/tmp}/hyprquickframe.XXXXXX\") || exit 1; "
+    readonly property string scratchDirCmd: "hqf_dir=$(mktemp -d \"${XDG_RUNTIME_DIR:-/tmp}/qsshot.XXXXXX\") || exit 1; "
         + "trap 'rm -rf \"$hqf_dir\"' EXIT; trap 'exit 130' HUP INT TERM; "
 
     // hqf_lens FILE URL...: put the image on the clipboard, open every image
@@ -1114,7 +1114,7 @@ hqf_copy() {
 # so hqf_conv can still set hqf_fmt_err).
 hqf_keep() {
     hqf_p=
-    hqf_kd="\${TMPDIR:-/tmp}/hyprquickframe-plus-$(id -u)"
+    hqf_kd="\${TMPDIR:-/tmp}/qsshot-$(id -u)"
     mkdir -p -m 700 "$hqf_kd" 2>/dev/null
     # Refuse a folder someone else made (or a symlink planted in /tmp)
     { [ -d "$hqf_kd" ] && [ ! -L "$hqf_kd" ] && [ -O "$hqf_kd" ]; } || return 1

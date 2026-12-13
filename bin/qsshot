@@ -1,10 +1,10 @@
 #!/bin/sh
-# hyprquickframe-plus: command-line launcher for HyprQuickFrame-Plus.
+# qsshot: command-line launcher for qsshot, a fork of HyprQuickFrame.
 # Works on any distro. It only needs Quickshell (or noctalia-qs on Fedora).
 set -eu
 set -f
 
-PROG="hyprquickframe-plus"
+PROG="qsshot"
 VERSION="0.1.0"
 
 usage() {
@@ -121,7 +121,7 @@ Environment:
                          Options win.
   HQF_DIR                Directory holding shell.qml, if it is somewhere odd.
 
-Config: ~/.config/hyprquickframe-plus/config.toml (see the README).
+Config: ~/.config/qsshot/config.toml (see the README).
 EOT
 }
 
@@ -299,8 +299,8 @@ find_shell_dir() {
         "${HQF_DIR:-}" \
         "$here/.." \
         "${XDG_CONFIG_HOME:-${HOME:-}/.config}/quickshell/HyprQuickFrame" \
-        /usr/share/hyprquickframe-plus \
-        /usr/local/share/hyprquickframe-plus; do
+        /usr/share/qsshot \
+        /usr/local/share/qsshot; do
         if [ -n "$d" ] && [ -f "$d/shell.qml" ]; then
             (cd -- "$d" && pwd)
             return 0

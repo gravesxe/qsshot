@@ -38,7 +38,7 @@
       tools =
         pkgs:
         pkgs.rustPlatform.buildRustPackage {
-          pname = "hyprquickframe-plus-tools";
+          pname = "qsshot-tools";
           version = "0.1.0";
           src = pkgs.lib.fileset.toSource {
             root = ./.;
@@ -58,10 +58,10 @@
     in
     {
       overlays.default = final: prev: {
-        hyprquickframe = self.packages.${final.system}.default;
+        qsshot = self.packages.${final.system}.default;
       };
 
-      # Home Manager module: programs.hyprquickframe-plus
+      # Home Manager module: programs.qsshot
       homeManagerModules.default =
         {
           config,
@@ -70,18 +70,18 @@
           ...
         }:
         let
-          cfg = config.programs.hyprquickframe-plus;
+          cfg = config.programs.qsshot;
           tomlFormat = pkgs.formats.toml { };
         in
         {
-          options.programs.hyprquickframe-plus = {
-            enable = lib.mkEnableOption "hyprquickframe-plus screenshot utility";
+          options.programs.qsshot = {
+            enable = lib.mkEnableOption "qsshot screenshot utility";
 
             package = lib.mkOption {
               type = lib.types.package;
               default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-              defaultText = lib.literalExpression "hyprquickframe-plus.packages.\${system}.default";
-              description = "The hyprquickframe-plus package to install.";
+              defaultText = lib.literalExpression "qsshot.packages.\${system}.default";
+              description = "The qsshot package to install.";
             };
 
             settings = lib.mkOption {
@@ -99,7 +99,7 @@
                 }
               '';
               description = ''
-                Contents of ~/.config/hyprquickframe-plus/config.toml.
+                Contents of ~/.config/qsshot/config.toml.
                 Only set the keys you want to change; every other key keeps
                 the default from the shipped config.toml.
               '';
@@ -109,8 +109,8 @@
           config = lib.mkIf cfg.enable {
             home.packages = [ cfg.package ];
 
-            xdg.configFile."hyprquickframe-plus/config.toml" = lib.mkIf (cfg.settings != { }) {
-              source = tomlFormat.generate "hyprquickframe-plus-config.toml" cfg.settings;
+            xdg.configFile."qsshot/config.toml" = lib.mkIf (cfg.settings != { }) {
+              source = tomlFormat.generate "qsshot-config.toml" cfg.settings;
             };
           };
         };
@@ -119,7 +119,7 @@
         tools = tools pkgs;
 
         default = pkgs.stdenv.mkDerivation {
-          pname = "hyprquickframe";
+          pname = "qsshot";
           version = "0.1.0";
 
           src = pkgs.lib.cleanSourceWith {
@@ -158,15 +158,15 @@
           installPhase = ''
             runHook preInstall
 
-            mkdir -p $out/share/hyprquickframe
-            cp -r . $out/share/hyprquickframe/
+            mkdir -p $out/share/qsshot
+            cp -r . $out/share/qsshot/
 
-            # The CLI launcher (bin/hyprquickframe-plus) is the same script
+            # The CLI launcher (bin/qsshot) is the same script
             # non-Nix users run. Point it at the store copy and the runtime tools.
-            install -Dm755 bin/hyprquickframe-plus $out/bin/hyprquickframe-plus
-            wrapProgram $out/bin/hyprquickframe-plus \
+            install -Dm755 bin/qsshot $out/bin/qsshot
+            wrapProgram $out/bin/qsshot \
               --prefix PATH : ${pkgs.lib.makeBinPath (runtimeDeps pkgs ++ [ (tools pkgs) ])} \
-              --set HQF_DIR $out/share/hyprquickframe
+              --set HQF_DIR $out/share/qsshot
 
             # hqf-sync-theme for the Noctalia hook, hqf-ocr for testing models
             ln -s ${tools pkgs}/bin/hqf-ocr ${tools pkgs}/bin/hqf-sync-theme $out/bin/
@@ -179,7 +179,7 @@
             homepage = "https://github.com/gravesxe/hyprquickframe-plus";
             license = licenses.mit;
             platforms = platforms.linux;
-            mainProgram = "hyprquickframe-plus";
+            mainProgram = "qsshot";
           };
         };
       });

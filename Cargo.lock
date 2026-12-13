@@ -152,18 +152,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
-name = "hyprquickframe-plus-tools"
-version = "0.1.0"
-dependencies = [
- "base64",
- "libc",
- "regex",
- "serde_json",
- "ureq",
- "wl-clipboard-rs",
-]
-
-[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -387,6 +375,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "qsshot-tools"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "libc",
+ "regex",
+ "serde_json",
+ "ureq",
+ "wl-clipboard-rs",
 ]
 
 [[package]]

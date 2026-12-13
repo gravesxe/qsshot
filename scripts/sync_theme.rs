@@ -4,10 +4,10 @@
 // LICENSE file in the root directory of this source tree.
 
 //! Noctalia `wallpaperChange` hook: copy Noctalia's colours into the
-//! hyprquickframe-plus user config.
+//! qsshot user config.
 //!
 //! Reads  $XDG_CONFIG_HOME/noctalia/colors.json
-//! Writes $XDG_CONFIG_HOME/hyprquickframe-plus/config.toml
+//! Writes $XDG_CONFIG_HOME/qsshot/config.toml
 //! ($XDG_CONFIG_HOME defaults to ~/.config.)
 //!
 //! Only keys already present in the user config are changed; every other
@@ -125,7 +125,7 @@ fn run() -> Result<(), String> {
     let base =
         config_home().ok_or("cannot find the config directory (set HOME or XDG_CONFIG_HOME)")?;
     let colors_path = base.join("noctalia/colors.json");
-    let theme_path = base.join("hyprquickframe-plus/config.toml");
+    let theme_path = base.join("qsshot/config.toml");
 
     let colors: Value = fs::read_to_string(&colors_path)
         .map_err(|e| e.to_string())

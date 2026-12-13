@@ -64,7 +64,7 @@ pub fn agent(url: &str, timeout: f64) -> Result<ureq::Agent, String> {
         .timeout_connect(t)
         .timeout_read(t)
         .timeout_write(t)
-        .user_agent(concat!("hyprquickframe-plus/", env!("CARGO_PKG_VERSION")));
+        .user_agent(concat!("qsshot/", env!("CARGO_PKG_VERSION")));
     if let Some(p) = proxy_for(url) {
         let proxy = ureq::Proxy::new(&p).map_err(|e| format!("bad proxy '{p}': {e}"))?;
         b = b.proxy(proxy);

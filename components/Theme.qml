@@ -15,7 +15,7 @@ Scope {
     // Config files. The shipped config.toml holds every default; the user
     // file only needs the keys it wants to override.
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")
-    readonly property string userPath: configHome + "/hyprquickframe-plus/config.toml"
+    readonly property string userPath: configHome + "/qsshot/config.toml"
     readonly property string defaultPath: Quickshell.shellDir.toString().replace(/^file:\/\//, "") + "/config.toml"
 
     property var defaults: ({

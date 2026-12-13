@@ -174,7 +174,7 @@ quality = 0
 # full path, as text) or "none" (nothing; the screenshot is only saved).
 # With Upload on it starts as the link instead (Link in the overlay), with
 # OCR on as the text (Text). Those two can't be set here.
-# With Temp and "path", the file is kept in /tmp/hyprquickframe-plus-<uid>/
+# With Temp and "path", the file is kept in /tmp/qsshot-<uid>/
 # so the path stays valid. "none" can't be used with Temp (nothing would be
 # kept) or with Lens (it needs the image to paste): they switch it to "image".
 # The Clipboard button (or C) in the overlay changes it for that one screenshot.

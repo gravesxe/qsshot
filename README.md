@@ -1,4 +1,4 @@
-# hyprquickframe-plus
+# qsshot
 
 My fork of [HyprQuickFrame](https://github.com/Ronin-CK/HyprQuickFrame), a Quickshell screenshot tool for Hyprland. It adds multi-monitor capture, image search (Google Lens, Yandex, TinEye and more), local OCR with an optional translation step, optional upload for a link, and actions you can combine.
 
@@ -120,16 +120,16 @@ sudo dnf install grim ImageMagick wl-clipboard libnotify satty oxipng libjpeg-tu
 ### Manual
 
 ```bash
-git clone https://github.com/gravesxe/hyprquickframe-plus ~/.local/share/hyprquickframe-plus
+git clone https://github.com/gravesxe/hyprquickframe-plus ~/.local/share/qsshot
 mkdir -p ~/.local/bin
-ln -s ~/.local/share/hyprquickframe-plus/bin/hyprquickframe-plus ~/.local/bin/hyprquickframe-plus
-hyprquickframe-plus
+ln -s ~/.local/share/qsshot/bin/qsshot ~/.local/bin/qsshot
+qsshot
 ```
 
 For pasting in any file type, Upload, OCR and the Noctalia theme sync, build the Rust helpers once (needs `cargo`). The overlay finds `target/release/hqf-copy`, `hqf-upload` and `hqf-ocr` on its own:
 
 ```bash
-cd ~/.local/share/hyprquickframe-plus && cargo build --release
+cd ~/.local/share/qsshot && cargo build --release
 ```
 
 Make sure `~/.local/bin` is on your `PATH`. The launcher also finds the repo when it sits in `~/.config/quickshell/HyprQuickFrame`.
@@ -147,20 +147,20 @@ nix run github:gravesxe/hyprquickframe-plus
 Or add it as a flake input:
 
 ```nix
-inputs.hyprquickframe-plus.url = "github:gravesxe/hyprquickframe-plus";
+inputs.qsshot.url = "github:gravesxe/hyprquickframe-plus";
 ```
 
-Then add `inputs.hyprquickframe-plus.packages.${pkgs.system}.default` to your packages.
+Then add `inputs.qsshot.packages.${pkgs.system}.default` to your packages.
 
 ### Home Manager
 
-The flake also ships a Home Manager module. It installs the package and writes `~/.config/hyprquickframe-plus/config.toml` from your Nix settings.
+The flake also ships a Home Manager module. It installs the package and writes `~/.config/qsshot/config.toml` from your Nix settings.
 
 ```nix
 {
-  imports = [ inputs.hyprquickframe-plus.homeManagerModules.default ];
+  imports = [ inputs.qsshot.homeManagerModules.default ];
 
-  programs.hyprquickframe-plus = {
+  programs.qsshot = {
     enable = true;
     # Only the keys you want to change. Names match config.toml. I recommend only changing accent.
     settings = {
@@ -182,7 +182,7 @@ Leave `settings` empty and no config file is written, so the defaults apply. The
 A full theme example. Top-level keys come first; each `[section]` in `config.toml` becomes a nested attribute set:
 
 ```nix
-programs.hyprquickframe-plus.settings = {
+programs.qsshot.settings = {
   # Active tab
   accent = "#58a6ff";
   accentText = "#0d1117";
@@ -225,7 +225,7 @@ Colours accept `#RRGGBB`, `#RRGGBBAA` (alpha last, as in CSS), `rgb(r, g, b)` an
 
 ## Command line
 
-`hyprquickframe-plus` is the launcher. It works on any distro and hides the `quickshell` flags. Run `hyprquickframe-plus --help` for the full list.
+`qsshot` is the launcher. It works on any distro and hides the `quickshell` flags. Run `qsshot --help` for the full list.
 
 ```
 Mode (pick one):
@@ -264,22 +264,22 @@ Other:
 `screen`, `all` and `all-separate` capture straight away with no click. Options win over the `HQF_MODE` and `HQF_ACTION` environment variables.
 
 ```bash
-hyprquickframe-plus                        # open the overlay
-hyprquickframe-plus -w -t                  # window mode, clipboard only
-hyprquickframe-plus --screen -t            # focused monitor to the clipboard, instantly
-hyprquickframe-plus --all -e               # all monitors stitched, then edit
-hyprquickframe-plus -t -o                  # region, copy the text, save nothing
-hyprquickframe-plus -t -y                  # region, copy the text and open it translated
-hyprquickframe-plus -m region -a edit,share
-hyprquickframe-plus -f webp                # region, saved as WebP (this run only)
-hyprquickframe-plus --screen -f ask        # focused monitor, pick the type first
-hyprquickframe-plus -t -l --engines google,yandex,tineye   # region, search it on three engines
-hyprquickframe-plus -t -u --expiry 1h      # region, upload, copy the link, save nothing
-hyprquickframe-plus --ratio 9:16           # region locked to 9:16 (a phone story)
-hyprquickframe-plus -t -o --upscale auto   # region, upscaled if small, copy the text
+qsshot                        # open the overlay
+qsshot -w -t                  # window mode, clipboard only
+qsshot --screen -t            # focused monitor to the clipboard, instantly
+qsshot --all -e               # all monitors stitched, then edit
+qsshot -t -o                  # region, copy the text, save nothing
+qsshot -t -y                  # region, copy the text and open it translated
+qsshot -m region -a edit,share
+qsshot -f webp                # region, saved as WebP (this run only)
+qsshot --screen -f ask        # focused monitor, pick the type first
+qsshot -t -l --engines google,yandex,tineye   # region, search it on three engines
+qsshot -t -u --expiry 1h      # region, upload, copy the link, save nothing
+qsshot --ratio 9:16           # region locked to 9:16 (a phone story)
+qsshot -t -o --upscale auto   # region, upscaled if small, copy the text
 ```
 
-It finds Quickshell as `quickshell`, `qs` or `noctalia-qs`, and finds `shell.qml` next to itself, in `~/.config/quickshell/HyprQuickFrame`, or in `/usr/share/hyprquickframe-plus`. Set `HQF_DIR` if yours lives elsewhere.
+It finds Quickshell as `quickshell`, `qs` or `noctalia-qs`, and finds `shell.qml` next to itself, in `~/.config/quickshell/HyprQuickFrame`, or in `/usr/share/qsshot`. Set `HQF_DIR` if yours lives elsewhere.
 
 ## Hyprland keybinds
 
@@ -287,64 +287,64 @@ Add these to `hyprland.lua`:
 
 ```lua
 -- Open the overlay. Choose Edit, Save or Copy on the fly
-hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("hyprquickframe-plus"))
+hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("qsshot"))
 -- Window mode
-hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd("hyprquickframe-plus -w"))
+hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd("qsshot -w"))
 -- Window mode, clipboard only
-hl.bind(mainMod .. " + ALT + W", hl.dsp.exec_cmd("hyprquickframe-plus -w -t"))
+hl.bind(mainMod .. " + ALT + W", hl.dsp.exec_cmd("qsshot -w -t"))
 -- Region, clipboard only
-hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd("hyprquickframe-plus -t"))
+hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd("qsshot -t"))
 -- Region, edit in satty, copy, keep nothing on disk
-hl.bind(mainMod .. " + SHIFT + E", hl.dsp.exec_cmd("hyprquickframe-plus -e -t"))
+hl.bind(mainMod .. " + SHIFT + E", hl.dsp.exec_cmd("qsshot -e -t"))
 -- Instant: focused monitor, saved to ~/Pictures/Screenshots
-hl.bind("Print", hl.dsp.exec_cmd("hyprquickframe-plus --screen"))
+hl.bind("Print", hl.dsp.exec_cmd("qsshot --screen"))
 -- Instant: focused monitor, clipboard only
-hl.bind("SHIFT + Print", hl.dsp.exec_cmd("hyprquickframe-plus --screen -t"))
+hl.bind("SHIFT + Print", hl.dsp.exec_cmd("qsshot --screen -t"))
 -- Instant: all monitors stitched into one image
-hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd("hyprquickframe-plus --all"))
+hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd("qsshot --all"))
 -- Instant: one image per monitor, each opened in the editor
-hl.bind(mainMod .. " + SHIFT + Print", hl.dsp.exec_cmd("hyprquickframe-plus --all-separate -e"))
+hl.bind(mainMod .. " + SHIFT + Print", hl.dsp.exec_cmd("qsshot --all-separate -e"))
 -- Region, then copy the text (OCR), nothing saved
-hl.bind(mainMod .. " + SHIFT + T", hl.dsp.exec_cmd("hyprquickframe-plus -t -o"))
+hl.bind(mainMod .. " + SHIFT + T", hl.dsp.exec_cmd("qsshot -t -o"))
 -- Region, then image search, nothing saved
-hl.bind(mainMod .. " + SHIFT + L", hl.dsp.exec_cmd("hyprquickframe-plus -t -l"))
+hl.bind(mainMod .. " + SHIFT + L", hl.dsp.exec_cmd("qsshot -t -l"))
 -- Region, then send to your phone over KDE Connect
-hl.bind(mainMod .. " + SHIFT + P", hl.dsp.exec_cmd("hyprquickframe-plus -s"))
+hl.bind(mainMod .. " + SHIFT + P", hl.dsp.exec_cmd("qsshot -s"))
 -- Region, edit, then save and send to your phone
-hl.bind(mainMod .. " + CTRL + P", hl.dsp.exec_cmd("hyprquickframe-plus -e -s"))
+hl.bind(mainMod .. " + CTRL + P", hl.dsp.exec_cmd("qsshot -e -s"))
 -- Everything on: edit, copy, send, Lens and OCR
-hl.bind(mainMod .. " + CTRL + A", hl.dsp.exec_cmd("hyprquickframe-plus -e -t -s -l -o"))
+hl.bind(mainMod .. " + CTRL + A", hl.dsp.exec_cmd("qsshot -e -t -s -l -o"))
 ```
 
 Or in `hyprland.conf`:
 
 ```ini
-bind = SUPER SHIFT, S, exec, hyprquickframe-plus
-bind = SUPER SHIFT, W, exec, hyprquickframe-plus -w
-bind = SUPER ALT, W, exec, hyprquickframe-plus -w -t
-bind = SUPER SHIFT, C, exec, hyprquickframe-plus -t
-bind = SUPER SHIFT, E, exec, hyprquickframe-plus -e -t
-bind = , Print, exec, hyprquickframe-plus --screen
-bind = SHIFT, Print, exec, hyprquickframe-plus --screen -t
-bind = SUPER, Print, exec, hyprquickframe-plus --all
-bind = SUPER SHIFT, Print, exec, hyprquickframe-plus --all-separate -e
-bind = SUPER SHIFT, T, exec, hyprquickframe-plus -t -o
-bind = SUPER SHIFT, L, exec, hyprquickframe-plus -t -l
-bind = SUPER SHIFT, P, exec, hyprquickframe-plus -s
-bind = SUPER CTRL, P, exec, hyprquickframe-plus -e -s
-bind = SUPER CTRL, A, exec, hyprquickframe-plus -e -t -s -l -o
+bind = SUPER SHIFT, S, exec, qsshot
+bind = SUPER SHIFT, W, exec, qsshot -w
+bind = SUPER ALT, W, exec, qsshot -w -t
+bind = SUPER SHIFT, C, exec, qsshot -t
+bind = SUPER SHIFT, E, exec, qsshot -e -t
+bind = , Print, exec, qsshot --screen
+bind = SHIFT, Print, exec, qsshot --screen -t
+bind = SUPER, Print, exec, qsshot --all
+bind = SUPER SHIFT, Print, exec, qsshot --all-separate -e
+bind = SUPER SHIFT, T, exec, qsshot -t -o
+bind = SUPER SHIFT, L, exec, qsshot -t -l
+bind = SUPER SHIFT, P, exec, qsshot -s
+bind = SUPER CTRL, P, exec, qsshot -e -s
+bind = SUPER CTRL, A, exec, qsshot -e -t -s -l -o
 ```
 
 The launcher is just a wrapper. These env vars do the same thing and still work: `HQF_MODE` (`region`, `window`, `screen`, `allCombined`, `allSeparate`) and `HQF_ACTION` (any mix of `edit`, `temp`, `share`, `lens`, `ocr`).
 
 ## Configuration
 
-Copy the default `config.toml` to `~/.config/hyprquickframe-plus/config.toml` to change it. Changes apply straight away. All user config lives in `~/.config/hyprquickframe-plus/` (or `$XDG_CONFIG_HOME/hyprquickframe-plus/`).
+Copy the default `config.toml` to `~/.config/qsshot/config.toml` to change it. Changes apply straight away. All user config lives in `~/.config/qsshot/` (or `$XDG_CONFIG_HOME/qsshot/`).
 
 The shipped `config.toml` holds every default. Your file only needs the keys you want to change; anything you leave out keeps its default.
 
 1. Defaults: `config.toml` in the install directory
-2. Overrides: `~/.config/hyprquickframe-plus/config.toml`
+2. Overrides: `~/.config/qsshot/config.toml`
 
 ```toml
 # Turn animations on or off
@@ -381,9 +381,9 @@ hide = ["share", "ocr"]
 | `upscale` | the Upscale pill and `x` |
 | `ratio` | the Ratio pill and `Shift+R` |
 
-A hidden item's key goes too (`k` for Share, and so on). Region, Window, Edit and Temp can't be hidden. Command-line flags still work: `hyprquickframe-plus --share` shares even with Share hidden, and its pill shows next to the bar so you can still turn it off. A hidden pill's setting keeps its `config.toml` value, so `hide = ["metadata"]` with `stripMetadata = true` always strips.
+A hidden item's key goes too (`k` for Share, and so on). Region, Window, Edit and Temp can't be hidden. Command-line flags still work: `qsshot --share` shares even with Share hidden, and its pill shows next to the bar so you can still turn it off. A hidden pill's setting keeps its `config.toml` value, so `hide = ["metadata"]` with `stripMetadata = true` always strips.
 
-With Home Manager: `programs.hyprquickframe-plus.settings.gui.hide = [ "share" "ocr" ];`
+With Home Manager: `programs.qsshot.settings.gui.hide = [ "share" "ocr" ];`
 
 ### Freeze
 
@@ -429,7 +429,7 @@ An app asks the clipboard for the types it knows, and most only know PNG. Chromi
 - a PNG of the same image, for apps that only paste PNG (image editors, office apps);
 - the file itself (`text/uri-list`), so apps that take files attach the real file in the chosen type, with its name. Discord, browsers and file managers do this: pasting a JPG screenshot into Discord uploads `Screenshot_....jpg`, not a PNG.
 
-The file is a copy kept in `$TMPDIR/hyprquickframe-plus-<uid>/` (`/tmp/...` by default), private to you, since the temp directory is gone once the capture ends. Copies older than a day are removed. Text boxes don't get a `file://` path: only the image and file types are offered.
+The file is a copy kept in `$TMPDIR/qsshot-<uid>/` (`/tmp/...` by default), private to you, since the temp directory is gone once the capture ends. Copies older than a day are removed. Text boxes don't get a `file://` path: only the image and file types are offered.
 
 This needs the `hqf-copy` helper (see [Requirements](#requirements)), because `wl-copy` offers only one type. Without it the clipboard gets just the PNG. Image search always pastes a PNG; browsers turn any pasted image into PNG anyway.
 
@@ -445,7 +445,7 @@ The **Clipboard** button next to Type (or `c`) cycles Image → Path → None fo
 
 None copies nothing and only saves. It can't be picked while Temp or Lens is on: with Temp nothing would be kept at all, and image search needs the image on the clipboard to paste. Turning Temp or Lens on while None is set switches it to Image, and it stays Image if you turn them off again. With OCR on, None copies nothing at all; the text is only in the preview.
 
-In path mode the clipboard gets the saved file's path. With several monitors (`Shift+a`) it gets every path, one per line. With Temp nothing goes to `~/Pictures`, so the file is kept in `$TMPDIR/hyprquickframe-plus-<uid>/` (`/tmp/...` by default) and that path is copied. The folder is private to you; files in it are removed after a day, and the system clears it like the rest of `/tmp`.
+In path mode the clipboard gets the saved file's path. With several monitors (`Shift+a`) it gets every path, one per line. With Temp nothing goes to `~/Pictures`, so the file is kept in `$TMPDIR/qsshot-<uid>/` (`/tmp/...` by default) and that path is copied. The folder is private to you; files in it are removed after a day, and the system clears it like the rest of `/tmp`.
 
 - With Lens, the image is on the clipboard for one paste in each engine's page, then the path comes back (or after 5 minutes).
 - With Share, the phone gets the file but not the clipboard, since a local path is no use there.
@@ -683,7 +683,7 @@ Site and language are set in `config.toml` only. The text goes to the site in th
 
 The overlay can follow your wallpaper colours through [Noctalia](https://github.com/Ronin-CK/Noctalia).
 
-1. Build the sync tool (`cargo build --release` in the repo), or use `hqf-sync-theme` from the Nix package. It rewrites only colour keys already in `$XDG_CONFIG_HOME/hyprquickframe-plus/config.toml`, so put the keys you want synced there first. A config managed by Home Manager is read-only and can't be synced.
+1. Build the sync tool (`cargo build --release` in the repo), or use `hqf-sync-theme` from the Nix package. It rewrites only colour keys already in `$XDG_CONFIG_HOME/qsshot/config.toml`, so put the keys you want synced there first. A config managed by Home Manager is read-only and can't be synced.
 2. Add it to the `wallpaperChange` hook in `~/.config/noctalia/settings.json`:
     ```json
     "hooks": {
@@ -700,11 +700,11 @@ The overlay can follow your wallpaper colours through [Noctalia](https://github.
 This happens with the Vulkan renderer (`WLR_RENDERER=vulkan`, `QSG_RHI_BACKEND=vulkan`). It is a DMABUF modifier problem in Quickshell on Nvidia. Launch with `--no-dmabuf` (this sets `QS_DISABLE_DMABUF=1`):
 
 ```lua
-hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("hyprquickframe-plus --no-dmabuf"))
+hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("qsshot --no-dmabuf"))
 ```
 
 ```ini
-bind = SUPER SHIFT, S, exec, hyprquickframe-plus --no-dmabuf
+bind = SUPER SHIFT, S, exec, qsshot --no-dmabuf
 ```
 
 ## License and credits
