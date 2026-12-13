@@ -59,9 +59,15 @@ Scope {
         if (translateActive && !ocrActive)
             ocrActive = true;
     }
+    // OCR puts its text on the clipboard (Text); you can still pick Image,
+    // Path or Link after, and the text is then only in the notification.
     onOcrActiveChanged: {
         if (!ocrActive && translateActive)
             translateActive = false;
+        if (ocrActive)
+            chosenClipboard = "text";
+        else if (chosenClipboard === "text")
+            chosenClipboard = "";
     }
     // [translate] site and language (config only), checked here so the
     // pipeline only ever sees known values
@@ -107,18 +113,20 @@ Scope {
     property string chosenFormat: ""
     readonly property string saveFormat: chosenFormat || (askFormat ? "JPEG" : configuredFormat)
     // What goes on the clipboard: "image" (default), "path" (the file's path
-    // as text), "link" (the upload's link; only with Upload on) or "none"
-    // (save only). Default: HQF_CLIPBOARD (--clipboard) > [save] clipboard.
+    // as text), "link" (the upload's link; only with Upload on), "text"
+    // (OCR's text; only with OCR on) or "none" (save only). Default:
+    // HQF_CLIPBOARD (--clipboard) > [save] clipboard.
     // The Clipboard button (or C) cycles it for this screenshot only.
-    // Turning Upload on switches it to "link". "none" is not allowed with
+    // Turning Upload on switches it to "link", OCR to "text" (OCR wins when
+    // both are on from the start). "none" is not allowed with
     // Temp (nothing would be kept at all) or Lens (image search pastes the
     // image): turning either on switches it to "image".
     readonly property string configuredClipboard: normaliseClipboard(Quickshell.env("HQF_CLIPBOARD") || theme.saveClipboard)
     property string chosenClipboard: ""
     readonly property string clipboardMode: {
-        // Upload defaults to Link, also when it is on from the start
-        let m = chosenClipboard || (uploadActive ? "link" : configuredClipboard);
-        if (m === "link" && !uploadActive)
+        // OCR defaults to Text, Upload to Link, also when on from the start
+        let m = chosenClipboard || (ocrActive ? "text" : uploadActive ? "link" : configuredClipboard);
+        if ((m === "link" && !uploadActive) || (m === "text" && !ocrActive))
             m = configuredClipboard;
         return m === "none" && (tempActive || lensActive) ? "image" : m;
     }
@@ -145,6 +153,7 @@ Scope {
     readonly property bool copyPath: clipboardMode === "path"
     readonly property bool copyNone: clipboardMode === "none"
     readonly property bool copyLink: clipboardMode === "link"
+    readonly property bool copyText: clipboardMode === "text"
     // Upload puts its link on the clipboard (Link); you can still pick
     // Image or Path after. Turning Upload off drops Link again.
     onUploadActiveChanged: {
@@ -338,10 +347,10 @@ Scope {
         chosenStrip = stripMetadata ? "keep" : "strip";
     }
 
-    // Image -> Path -> Link -> None -> Image. Link only while Upload is on;
-    // None is skipped while Temp or Lens is on.
+    // Image -> Path -> Link -> Text -> None -> Image. Link only while Upload
+    // is on, Text only while OCR is on; None is skipped while Temp or Lens is on.
     function cycleClipboard() {
-        const order = ["image", "path"].concat(uploadActive ? ["link"] : []).concat(tempActive || lensActive ? [] : ["none"]);
+        const order = ["image", "path"].concat(uploadActive ? ["link"] : []).concat(ocrActive ? ["text"] : []).concat(tempActive || lensActive ? [] : ["none"]);
         chosenClipboard = order[(order.indexOf(clipboardMode) + 1) % order.length];
     }
 
@@ -555,7 +564,7 @@ Scope {
     //              (both convert with ImageMagick once, via hqf_conv)
     //   5 share    KDE Connect
     //   6 lens     focused image only
-    //   7 ocr      focused image only (replaces the clipboard image with text)
+    //   7 ocr      focused image only (copies its text in Text mode)
     //   8 notify   one notification listing what actually happened
     // A step that finds no image does nothing. Steps are separate statements
     // (never chained with &&), so a failing step never skips the later ones.
@@ -569,7 +578,7 @@ Scope {
                 break;
             }
         }
-        const s = [root.ocrFn + root.translateFn + root.lensFn + root.uploadFn + root.pipelineFns + root.scratchDirCmd, `hqf_focus=${focus}; hqf_pics=${shellEscape(dir)}; hqf_lens_hold=${root.lensActive && (root.ocrActive || root.copyPath || root.copyLink) ? 1 : ""}; hqf_expiry=${shellEscape(root.uploadExpiry)}`,
+        const s = [root.ocrFn + root.translateFn + root.lensFn + root.uploadFn + root.pipelineFns + root.scratchDirCmd, `hqf_focus=${focus}; hqf_pics=${shellEscape(dir)}; hqf_lens_hold=${root.lensActive && (root.copyText || root.copyPath || root.copyLink) ? 1 : ""}; hqf_ocr_copy=${root.copyText ? 1 : ""}; hqf_expiry=${shellEscape(root.uploadExpiry)}`,
             `hqf_fmt=${shellEscape(root.saveFormat)}; hqf_ext=${shellEscape(formatExt(root.saveFormat))}; hqf_quality=${Math.max(0, Math.min(100, Math.round(theme.saveQuality || 0)))}; hqf_strip=${root.stripMetadata ? 1 : ""}; hqf_opt=${theme.saveOptimise ? 1 : ""}; hqf_mime=${shellEscape(formatMime(root.saveFormat))}; hqf_copy_bin=${shellEscape(root.copyLocalBin)}`];
         for (let i = 0; i < images.length; i++)
             s.push(`hqf_capture ${i} ${images[i].grim}`);
@@ -620,6 +629,10 @@ Scope {
             }).join(" "));
         if (root.ocrActive)
             s.push(`if hqf_has ${focus}; then hqf_ocr "$(hqf_path ${focus})"; fi`);
+        // Text mode, but no text: copy the image instead, so the clipboard
+        // isn't left empty (or with only Lens's one-paste offers)
+        if (root.copyText)
+            s.push(`if [ -z "$hqf_ocr_copied" ]; then hqf_lens_stop; hqf_copy ${focus} ${shellEscape(images[focus].dest)}; fi`);
         // After OCR: its text is on the clipboard (DeepL and long text paste it)
         if (root.ocrActive && root.translateActive)
             s.push(`if [ -n "$hqf_ocr_ok" ]; then hqf_translate "$hqf_o"; fi`);
@@ -636,8 +649,8 @@ Scope {
         }
         // Path or Link mode: Lens borrowed the clipboard for one paste per
         // engine (hqf_lens_hold): wait for them, then put the path or link
-        // back. OCR, if on, does this wait itself and copies its text instead.
-        if (root.lensActive && !root.ocrActive && (root.copyPath || root.copyLink))
+        // back. In Text mode OCR does this wait itself and copies its text.
+        if (root.lensActive && (root.copyPath || root.copyLink))
             s.push("hqf_lens_restore");
         s.push("hqf_linger");
         s.push("exit 0");
@@ -796,8 +809,10 @@ hqf_lens_wait() {
     [ -n "$hqf_lens_pid" ] || return 0
     hqf_n=0
     while kill -0 "$hqf_lens_pid" 2>/dev/null && [ $hqf_n -lt 600 ]; do sleep 0.5; hqf_n=$((hqf_n + 1)); done
-    kill "$hqf_lens_pid" 2>/dev/null; hqf_lens_pid=
+    hqf_lens_stop
 }
+# Stop serving one-paste offers now
+hqf_lens_stop() { [ -z "$hqf_lens_pid" ] || kill "$hqf_lens_pid" 2>/dev/null; hqf_lens_pid=; }
 `
 
     // hqf_ocr FILE: OCR with a vision model (hqf-ocr from scripts/ocr.rs, config from theme [ocr]),
@@ -866,6 +881,9 @@ hqf_translate() {
         hqf_te=$(hqf_urlenc_all "$1")
         if [ \${#hqf_te} -le "$hqf_tr_max" ]; then hqf_tr_url="$hqf_tr_url&text=$hqf_te"; hqf_tr_paste=; fi
     fi
+    # The page opens empty: it needs the text on the clipboard, whatever
+    # the Clipboard pill says
+    if [ -n "$hqf_tr_paste" ] && [ -z "$hqf_ocr_copied" ]; then hqf_ocr_copy_text; fi
     if setsid -f xdg-open "$hqf_tr_url" >/dev/null 2>&1; then hqf_translated=1; else hqf_tr_err=1; fi
 }
 `
@@ -884,9 +902,12 @@ hqf_translate() {
         + " HQF_OCR_TIDY=" + (theme.ocrTidy ? "true" : "false")
         + " \"$hqf_ocr_bin\" \"$1\" 2>&1); hqf_rc=$?; fi; "
         + "if [ $hqf_rc -ne 0 ]; then notify-send -u critical -a HyprQuickFrame 'OCR failed' \"$hqf_o\"; "
-        + "elif [ -z \"$hqf_o\" ]; then notify-send -a HyprQuickFrame 'No text found' 'Nothing was copied'; "
-        + "else hqf_lens_wait; printf '%s' \"$hqf_o\" | wl-copy --type text/plain && hqf_ocr_ok=1; "
-        + "notify-send -a HyprQuickFrame 'Text copied' \"$(printf '%s' \"$hqf_o\" | head -c 240)\"; fi; }; "
+        + "elif [ -z \"$hqf_o\" ]; then notify-send -a HyprQuickFrame 'No text found' \"$([ -z \"$hqf_ocr_copy\" ] || echo 'The image is copied instead')\"; "
+        + "else hqf_ocr_ok=1; hqf_ocr_title='Text found'; "
+        + "if [ -n \"$hqf_ocr_copy\" ]; then hqf_ocr_copy_text && hqf_ocr_title='Text copied'; fi; "
+        + "notify-send -a HyprQuickFrame \"$hqf_ocr_title\" \"$(printf '%s' \"$hqf_o\" | head -c 240)\"; fi; }; "
+        // After Lens's pastes, put the text on the clipboard
+        + "hqf_ocr_copy_text() { hqf_lens_wait; printf '%s' \"$hqf_o\" | wl-copy --type text/plain && hqf_ocr_copied=1; }; "
 
     // Pipeline steps (see buildPipeline). Each takes an image index; the
     // image is "$hqf_dir/<i>.png" and "$hqf_dir/<i>.out" holds where it was
@@ -895,7 +916,7 @@ hqf_translate() {
     // from the scratch dir, and kdeconnectd reads the file asynchronously, so
     // hqf_linger waits a moment before the EXIT trap deletes the dir.
     readonly property string pipelineFns: `
-hqf_ncap=0; hqf_nsaved=0; hqf_nshared=0; hqf_copied=; hqf_save_err=; hqf_dev=; hqf_paths=; hqf_npaths=0; hqf_path_err=
+hqf_ocr_ok=; hqf_ocr_copied=; hqf_ncap=0; hqf_nsaved=0; hqf_nshared=0; hqf_copied=; hqf_save_err=; hqf_dev=; hqf_paths=; hqf_npaths=0; hqf_path_err=
 hqf_share_nodev=; hqf_share_err=; hqf_shared_tmp=; hqf_lensed=; hqf_lens_err=; hqf_fmt_err=; hqf_copied_png=
 hqf_has() { [ -s "$hqf_dir/$1.png" ]; }
 hqf_path() {
@@ -1157,7 +1178,7 @@ hqf_notify() {
     hqf_title=; hqf_body=
     if [ "$hqf_nsaved" -gt 1 ]; then hqf_title="$hqf_nsaved Screenshots Saved"; hqf_note "Saved to $hqf_pics"
     elif [ "$hqf_nsaved" -eq 1 ]; then hqf_title="Screenshot Saved"; hqf_note "Saved to $hqf_pics"; fi
-    if [ "$hqf_fmt" != PNG ] && { [ "$hqf_nsaved" -gt 0 ] || { [ -n "$hqf_copied" ] && [ -z "$hqf_ocr_ok" ]; }; }; then
+    if [ "$hqf_fmt" != PNG ] && { [ "$hqf_nsaved" -gt 0 ] || { [ -n "$hqf_copied" ] && [ -z "$hqf_ocr_copied" ]; }; }; then
         if [ "$hqf_nsaved" -eq 0 ] && [ -n "$hqf_copied_png" ]; then hqf_note "Copied as PNG: hqf-copy not found (cargo build --release)"
         elif [ -n "$hqf_fmt_err" ]; then if hqf_find_im; then hqf_note "PNG used: ImageMagick could not write $hqf_fmt"; else hqf_note "PNG used: ImageMagick is not installed (needed for $hqf_fmt)"; fi
         else hqf_note "File type: $hqf_ext"; fi
@@ -1168,7 +1189,7 @@ hqf_notify() {
     fi
     # OCR already showed its own "Text copied" preview, and the image is no
     # longer on the clipboard, so say nothing about the clipboard here
-    if [ -n "$hqf_ocr_ok" ]; then :
+    if [ -n "$hqf_ocr_copied" ]; then :
     elif [ -n "$hqf_path_err" ] && [ -z "$hqf_copied" ]; then hqf_note "Path not copied: could not keep the file in \${TMPDIR:-/tmp}"
     elif [ "$hqf_copied" = link ]; then
         if [ "$hqf_nlinks" -gt 1 ]; then hqf_note "$hqf_nlinks links copied to clipboard"; else hqf_note "Link copied to clipboard"; fi
@@ -1927,9 +1948,9 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
                     visible: root.shown("clipboard")
                     theme: overlay.themeRef
                     title: "Clipboard"
-                    label: root.copyPath ? "Path" : root.copyNone ? "None" : root.copyLink ? "Link" : "Image"
+                    label: root.copyPath ? "Path" : root.copyNone ? "None" : root.copyLink ? "Link" : root.copyText ? "Text" : "Image"
                     tipKey: "C"
-                    tipDescription: "Copy the image, the file's path as text, the upload's link (with Upload on), or nothing (save only; not with Temp or Lens). With Temp and Path the file is kept in /tmp. Click to switch; the default comes from config.toml."
+                    tipDescription: "Copy the image, the file's path as text, the upload's link (with Upload on), the OCR text (with OCR on), or nothing (save only; not with Temp or Lens). With Temp and Path the file is kept in /tmp. Click to switch; the default comes from config.toml."
                     onClicked: root.cycleClipboard()
                 }
 

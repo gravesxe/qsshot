@@ -57,12 +57,12 @@ Every capture goes through the same steps:
 
 1. **Capture** into a private temp directory (`mktemp -d` under `$XDG_RUNTIME_DIR`, or `/tmp` if that is unset). It is deleted on exit.
 2. **Edit** (optional) in satty. Copy or press Enter to keep the result, or `Ctrl+S` to save. Closing satty without either drops that image.
-3. **Clipboard:** the image is copied in the chosen file type, together with a PNG and the file itself, so it pastes in any app (see [Pasting in any app](#pasting-in-any-app)). In path mode this step comes after Save, and the file's path is copied as text instead. With None it is skipped (see [Clipboard: image, path or none](#clipboard-image-path-or-none)). With Upload on it gets the link instead, after the upload.
+3. **Clipboard:** with OCR on and Clipboard on Text, this step is skipped and OCR copies its text later. Otherwise the image is copied in the chosen file type, together with a PNG and the file itself, so it pastes in any app (see [Pasting in any app](#pasting-in-any-app)). In path mode this step comes after Save, and the file's path is copied as text instead. With None it is skipped (see [Clipboard: image, path, text or none](#clipboard-image-path-text-or-none)). With Upload on it gets the link instead, after the upload.
 4. **Save** to `~/Pictures/Screenshots` in the chosen file type (JPG by default, see [File type](#file-type)), unless Temp is on. Before that the file is shrunk losslessly and its metadata stripped (see [Metadata and lossless shrinking](#metadata-and-lossless-shrinking)).
 5. **Share** to your phone over KDE Connect. If no device answers, the notification says so.
 6. **Upload** (optional) to a temporary host, and copy the link (see [Upload](#upload)).
 7. **Lens** (image search) opens every chosen engine in your browser with the image on the clipboard. Press `Ctrl+V` in each page (see [Image search](#image-search)).
-8. **OCR** replaces the clipboard image with the text and shows a preview. It runs after Share and Lens, so they still get the image. If Lens is also on, the text replaces the image only after you have pasted once in each engine's page, or after 5 minutes.
+8. **OCR** copies the text and shows a preview. It runs after Share and Lens, so they still get the image. The Clipboard pill starts on Text: pick Image, Path or Link instead and the text is only in the preview. If no text is found, the image is copied instead. If Lens is also on, the text replaces the image only after you have pasted once in each engine's page, or after 5 minutes.
 9. **Translate** (optional) opens the text in a translation site in your browser (see [Translate](#translate)).
 10. One notification lists what happened.
 
@@ -409,7 +409,7 @@ The file is a copy kept in `$TMPDIR/hyprquickframe-plus-<uid>/` (`/tmp/...` by d
 
 This needs the `hqf-copy` helper (see [Requirements](#requirements)), because `wl-copy` offers only one type. Without it the clipboard gets just the PNG. Image search always pastes a PNG; browsers turn any pasted image into PNG anyway.
 
-### Clipboard: image, path or none
+### Clipboard: image, path, text or none
 
 ```toml
 [save]
@@ -419,15 +419,18 @@ clipboard = "image"
 
 The **Clipboard** button next to Type (or `c`) cycles Image → Path → None for this screenshot only. `--clipboard path` (or `HQF_CLIPBOARD=path`) sets the starting value for one run.
 
-None copies nothing and only saves. It can't be picked while Temp or Lens is on: with Temp nothing would be kept at all, and image search needs the image on the clipboard to paste. Turning Temp or Lens on while None is set switches it to Image, and it stays Image if you turn them off again. OCR still puts its text on the clipboard with None.
+None copies nothing and only saves. It can't be picked while Temp or Lens is on: with Temp nothing would be kept at all, and image search needs the image on the clipboard to paste. Turning Temp or Lens on while None is set switches it to Image, and it stays Image if you turn them off again. With OCR on, None copies nothing at all; the text is only in the preview.
 
 In path mode the clipboard gets the saved file's path. With several monitors (`Shift+a`) it gets every path, one per line. With Temp nothing goes to `~/Pictures`, so the file is kept in `$TMPDIR/hyprquickframe-plus-<uid>/` (`/tmp/...` by default) and that path is copied. The folder is private to you; files in it are removed after a day, and the system clears it like the rest of `/tmp`.
 
 - With Lens, the image is on the clipboard for one paste in each engine's page, then the path comes back (or after 5 minutes).
-- With OCR, the text replaces the path, as it does the image.
 - With Share, the phone gets the file but not the clipboard, since a local path is no use there.
 
 With Upload on, the cycle gains **Link**, and Upload starts on it (see [Upload](#upload)). None is still allowed with Upload, unless Temp or Lens is on.
+
+With OCR on, the cycle gains **Text**, and OCR starts on it: the text goes on the clipboard and the image is not copied. Pick Image, Path or Link to keep that on the clipboard instead; the text is then only in the preview. If OCR finds no text, Text copies the image. Turning OCR off drops Text. With both Upload and OCR on from the start, it starts on Text. Text and Link can't be set in `config.toml` or `--clipboard`: they come with their action.
+
+Translate with DeepL, or with text too long for the page address, needs the text on the clipboard to paste. It copies the text then, whatever the pill says.
 
 ### Random file names
 
@@ -481,7 +484,7 @@ While Upload is on, a **Keep** pill joins the row above the bar. Click it to cyc
 - The Clipboard pill starts on **Link**. You can still switch it to Image or Path; the link is then only in the notification.
 - With Temp, nothing is saved, but the upload still happens.
 - With several monitors (`Shift+a`), every image is uploaded and the links are copied one per line.
-- With OCR, the text replaces the link on the clipboard, as it does the image.
+- With OCR on too, the pill starts on Text. Switch it to Link to copy the link.
 - If the upload fails, the image is copied instead and the notification says why.
 
 Anyone with the link can see the image until it expires (see [Privacy](#privacy)).
@@ -536,7 +539,7 @@ With Lens on, a **Search** button joins the pills above the bar and shows the en
 
 The image stays on the clipboard until you copy something else, so you can paste it in every page, and again later. Two cases need the clipboard back afterwards:
 
-- With OCR, the text replaces the image once you have pasted once in each page.
+- With Clipboard on Text (OCR), the text replaces the image once you have pasted once in each page.
 - With Clipboard set to Path, the path comes back the same way.
 
 If you don't paste in every page, they take over after 5 minutes. Clipboard None isn't available with Lens, since there would be nothing to paste.

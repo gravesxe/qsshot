@@ -65,7 +65,8 @@ Save:
   -c, --clipboard WHAT What to copy: image (default), path (the saved
                        file's path, as text) or none (save only; with
                        --temp or --lens, none means image). Default: [save]
-                       clipboard in config.toml. C in the overlay
+                       clipboard in config.toml; --upload starts on the
+                       link, --ocr on the text. C in the overlay
                        switches it for that screenshot only
       --metadata WHAT  strip (default) or keep the image's hidden data
                        (EXIF, XMP, comments, dates). Default: [save]

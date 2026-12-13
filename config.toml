@@ -77,7 +77,7 @@ errorIcon = "#f0f6fc"
 errorBackground = "#ff7b72"
 
 [ocr]
-# Extract text (key O). The text replaces the image on the clipboard.
+# Extract text (key O). The text goes on the clipboard (Clipboard pill: Text).
 # "ollama" or "openai" (any OpenAI-compatible server: llama.cpp, LM Studio, vLLM, OpenRouter, ...)
 provider = "ollama"
 # Empty = default for the provider (http://localhost:11434 / http://localhost:8080/v1)
@@ -170,7 +170,8 @@ format = "jpeg"
 quality = 0
 # What goes on the clipboard: "image" (the picture), "path" (the file's
 # full path, as text) or "none" (nothing; the screenshot is only saved).
-# With Upload on it starts as the link instead (Link in the overlay).
+# With Upload on it starts as the link instead (Link in the overlay), with
+# OCR on as the text (Text). Those two can't be set here.
 # With Temp and "path", the file is kept in /tmp/hyprquickframe-plus-<uid>/
 # so the path stays valid. "none" can't be used with Temp (nothing would be
 # kept) or with Lens (it needs the image to paste): they switch it to "image".

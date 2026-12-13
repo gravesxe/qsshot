@@ -69,6 +69,7 @@ Scope {
     readonly property string saveFormat: String(_get("saveFormat", "jpeg"))
     readonly property int saveQuality: _get("saveQuality", 0)
     // clipboard: "image" (the picture), "path" (where the file is) or "none".
+    // "link" and "text" come only from Upload and OCR, never from config.
     readonly property string saveClipboard: String(_get("saveClipboard", "image"))
     readonly property bool saveStripMetadata: String(_get("saveStripMetadata", true)) === "true"
     readonly property bool saveRandomName: String(_get("saveRandomName", false)) === "true"
