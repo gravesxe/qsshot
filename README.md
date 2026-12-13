@@ -688,7 +688,7 @@ The overlay can follow your wallpaper colours through [Noctalia](https://github.
     ```json
     "hooks": {
         "enabled": true,
-        "wallpaperChange": "/path/to/HyprQuickFrame/target/release/hqf-sync-theme"
+        "wallpaperChange": "/path/to/qsshot/target/release/hqf-sync-theme"
     }
     ```
 3. Optional: to let the toggle buttons follow the theme, delete or comment out the `background` key under `[toggle]` in `config.toml`.
@@ -713,4 +713,4 @@ MIT License. See [LICENSE](LICENSE).
 
 - **HyprQuickshot** © 2025 JamDon2: the original project this grew from.
 - **HyprQuickFrame** © 2026 Chandra Kant (Ronin-CK): the base this fork builds on, including the Quickshell UI and editor mode.
-- **HyprQuickFrame+ additions** © 2026 gravesxe: multi-monitor capture, Lens, OCR, combinable actions and hover tips.
+- **qsshot additions** © 2026 gravesxe: multi-monitor capture, Lens, OCR, combinable actions and hover tips.
