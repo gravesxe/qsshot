@@ -37,6 +37,7 @@ annotationTool = "satty"
 #   "type"          Type pill (file type picker)
 #   "clipboard"     Clipboard pill
 #   "metadata"      Metadata pill
+#   "upscale"       Upscale pill and X
 #   "ratio"         Ratio pill and Shift+R
 # Example: hide = ["share", "ocr"]
 hide = []
@@ -200,6 +201,32 @@ optimise = true
 # pixels (at scale 1 and 2; a fractional scale can be off by a pixel).
 # The Ratio button (or Shift+R) in the overlay changes it for that one screenshot.
 ratio = "free"
+
+[upscale]
+# Make small screenshots bigger and sharper with Upscayl's AI upscaler
+# (upscayl-bin, Real-ESRGAN), before editing, saving, copying, image search
+# and OCR. Needs upscayl-bin: the upscayl-ncnn package (nixpkgs), or the
+# one inside the Upscayl app (see bin). The Nix package ships upscayl-ncnn.
+#   "off":    never
+#   "auto":   only when the image's short side is under minEdge pixels
+#   "always": every screenshot (slow on big images)
+# The Upscale button (or X) in the overlay changes it for that one screenshot.
+# The model can invent detail, so letters may come out slightly changed.
+mode = "off"
+# auto: upscale when the shorter side (width or height) is under this many pixels
+minEdge = 800
+# How much bigger: 2, 3 or 4
+scale = 2
+# Model name (a file <model>.param in the models folder). Empty: the first
+# of realesrgan-x4plus (upscayl-ncnn) and upscayl-standard-4x (Upscayl app)
+# that is installed. Upscayl's other models: ultrasharp-4x,
+# high-fidelity-4x, digital-art-4x, remacri-4x, ...
+model = ""
+# Folder with the models. Empty: next to upscayl-bin (../share/models or ../models)
+models = ""
+# Path to upscayl-bin. Empty: upscayl-bin on PATH. The Upscayl app has one
+# in its resources/bin folder
+bin = ""
 
 [hooks]
 # Command to run after a screenshot is saved (leave empty to disable)

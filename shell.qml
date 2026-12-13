@@ -27,7 +27,7 @@ Scope {
     property bool instantFired: false
     // GUI items [gui] hide can remove (with their keys). Region, Window, Edit
     // and Temp always stay. Command-line flags still work for hidden ones.
-    readonly property var hideableItems: ["lens", "share", "upload", "ocr", "translate", "screen", "all", "all-separate", "name", "type", "clipboard", "metadata", "ratio"]
+    readonly property var hideableItems: ["lens", "share", "upload", "ocr", "translate", "screen", "all", "all-separate", "name", "type", "clipboard", "metadata", "upscale", "ratio"]
     readonly property var hiddenItems: {
         const v = theme.guiHide;
         const want = (Array.isArray(v) ? v.map(String) : String(v || "").split(/[\s,+]+/)).map((e) => e.trim().toLowerCase()).filter((e) => e.length > 0);
@@ -175,6 +175,21 @@ Scope {
     }
     property string chosenName: ""
     readonly property bool randomName: chosenName ? chosenName === "random" : configuredRandomName
+    // AI upscale with upscayl-bin: "off", "auto" (short side under
+    // [upscale] minEdge) or "always". Default: HQF_UPSCALE (--upscale) >
+    // [upscale] mode. The Upscale button (or X) cycles it for this
+    // screenshot only.
+    readonly property var upscaleChoices: ["off", "auto", "always"]
+    readonly property string configuredUpscale: {
+        for (const v of [Quickshell.env("HQF_UPSCALE"), theme.upscaleMode]) {
+            const e = String(v || "").trim().toLowerCase();
+            if (upscaleChoices.indexOf(e) !== -1)
+                return e;
+        }
+        return "off";
+    }
+    property string chosenUpscale: ""
+    readonly property string upscaleMode: chosenUpscale || configuredUpscale
     readonly property bool copyPath: clipboardMode === "path"
     readonly property bool copyNone: clipboardMode === "none"
     readonly property bool copyLink: clipboardMode === "link"
@@ -402,6 +417,10 @@ Scope {
         chosenExpiry = expiryChoices[(expiryChoices.indexOf(uploadExpiry) + 1) % expiryChoices.length];
     }
 
+    function cycleUpscale() {
+        chosenUpscale = upscaleChoices[(upscaleChoices.indexOf(upscaleMode) + 1) % upscaleChoices.length];
+    }
+
     function toggleStrip() {
         chosenStrip = stripMetadata ? "keep" : "strip";
     }
@@ -617,6 +636,7 @@ Scope {
     //   focused: the image that goes to the clipboard, Lens and OCR
     // Steps, per produced image:
     //   1 capture  into the scratch dir as "$hqf_dir/<i>.png" (every image first: one frozen moment)
+    //     upscale  upscayl-bin, in place, if [upscale] mode asks (auto: small images only)
     //   2 edit     satty, one image at a time; keeps what the user saved or copied, Escape drops the image
     //   3 copy     focused image to the clipboard, in root.saveFormat
     //   4 save     to ~/Pictures/Screenshots in root.saveFormat, unless temp
@@ -642,6 +662,14 @@ Scope {
         for (let i = 0; i < images.length; i++)
             s.push(`hqf_capture ${i} ${images[i].grim}`);
         s.push(`[ "$hqf_ncap" -gt 0 ] || exit 1`);
+        // Upscale first, so editing, the clipboard, saving, image search and
+        // OCR all get the bigger image (and annotations aren't upscaled)
+        if (root.upscaleMode !== "off") {
+            const sc = [2, 3, 4].indexOf(theme.upscaleScale) !== -1 ? theme.upscaleScale : 2;
+            s.push(`hqf_up_mode=${shellEscape(root.upscaleMode)}; hqf_up_min=${Math.max(1, Math.round(theme.upscaleMinEdge))}; hqf_up_scale=${sc}; hqf_up_model=${shellEscape(theme.upscaleModel)}; hqf_up_models=${shellEscape(theme.upscaleModels)}; hqf_up_bin=${shellEscape(theme.upscaleBin)}`);
+            for (let i = 0; i < images.length; i++)
+                s.push(`hqf_upscale ${i}`);
+        }
         if (root.editActive && !gradia) {
             for (let i = 0; i < images.length; i++)
                 s.push(`hqf_edit ${i}`);
@@ -738,7 +766,7 @@ Scope {
         // Anything that may take a while: don't leave the frozen overlay up
         // meanwhile. grim has run by then (it starts at 100ms, this is 300ms).
         // Shrinking can take a second on a big screen too.
-        if (root.editActive || root.shareActive || root.uploadActive || root.lensActive || root.ocrActive || theme.saveOptimise)
+        if (root.editActive || root.shareActive || root.uploadActive || root.lensActive || root.ocrActive || theme.saveOptimise || root.upscaleMode !== "off")
             hideOverlaysTimer.start();
     }
 
@@ -986,6 +1014,55 @@ hqf_path() {
 hqf_capture() {
     hqf_i=$1; shift
     if timeout 5 grim -l 1 "$@" "$hqf_dir/$hqf_i.png"; then hqf_ncap=$((hqf_ncap + 1)); else rm -f "$hqf_dir/$hqf_i.png"; return 1; fi
+}
+# hqf_png_size FILE: set hqf_iw and hqf_ih from the PNG header (IHDR).
+hqf_png_size() {
+    set -- $(od -An -tu1 -j16 -N8 "$1" 2>/dev/null)
+    [ $# -eq 8 ] || return 1
+    hqf_iw=$(( ($1 << 24) + ($2 << 16) + ($3 << 8) + $4 )); hqf_ih=$(( ($5 << 24) + ($6 << 16) + ($7 << 8) + $8 ))
+    [ "$hqf_iw" -gt 0 ] && [ "$hqf_ih" -gt 0 ]
+}
+# hqf_upscale I: make image I $hqf_up_scale times bigger with upscayl-bin
+# (Real-ESRGAN): always, or in auto mode only when its short side is under
+# $hqf_up_min pixels. upscayl-bin exits 0 even with a missing model, so the
+# model file and the result's size are checked. On any failure the image
+# stays as it was and hqf_up_err says why.
+hqf_nup=0; hqf_up_err=
+hqf_upscale() {
+    hqf_has "$1" || return 0
+    hqf_png_size "$hqf_dir/$1.png" || return 0
+    if [ "$hqf_up_mode" = auto ]; then
+        hqf_ue=$hqf_iw; [ "$hqf_ih" -ge "$hqf_ue" ] || hqf_ue=$hqf_ih
+        [ "$hqf_ue" -lt "$hqf_up_min" ] || return 0
+    fi
+    hqf_uw=$((hqf_iw * hqf_up_scale)); hqf_uh=$((hqf_ih * hqf_up_scale))
+    hqf_ub=$hqf_up_bin; hqf_um=$hqf_up_models
+    case "$hqf_ub" in "~/"*) hqf_ub="$HOME/\${hqf_ub#"~/"}" ;; esac
+    case "$hqf_um" in "~/"*) hqf_um="$HOME/\${hqf_um#"~/"}" ;; esac
+    [ -n "$hqf_ub" ] || hqf_ub=$(command -v upscayl-bin) || { hqf_up_err="upscayl-bin not found (install upscayl-ncnn)"; return 0; }
+    [ -x "$hqf_ub" ] || { hqf_up_err="cannot run $hqf_ub"; return 0; }
+    if [ -z "$hqf_um" ]; then
+        hqf_ud=$(dirname -- "$(readlink -f -- "$hqf_ub")")
+        for hqf_x in "$hqf_ud/../share/models" "$hqf_ud/../models"; do
+            if [ -d "$hqf_x" ]; then hqf_um=$(readlink -f -- "$hqf_x"); break; fi
+        done
+    fi
+    hqf_umn=$hqf_up_model
+    if [ -z "$hqf_umn" ]; then
+        for hqf_x in realesrgan-x4plus upscayl-standard-4x; do
+            if [ -s "$hqf_um/$hqf_x.param" ]; then hqf_umn=$hqf_x; break; fi
+        done
+    fi
+    if [ -z "$hqf_umn" ] || [ ! -s "$hqf_um/$hqf_umn.param" ]; then
+        hqf_up_err="model \${hqf_umn:-realesrgan-x4plus} not found in \${hqf_um:-the models folder}"; return 0
+    fi
+    hqf_uo="$hqf_dir/$1.up.png"
+    if timeout 120 "$hqf_ub" -i "$hqf_dir/$1.png" -o "$hqf_uo" -s "$hqf_up_scale" -n "$hqf_umn" -m "$hqf_um" -f png >/dev/null 2>&1 \\
+        && hqf_png_size "$hqf_uo" && [ "$hqf_iw" -eq "$hqf_uw" ] && [ "$hqf_ih" -eq "$hqf_uh" ]; then
+        mv -f "$hqf_uo" "$hqf_dir/$1.png"; hqf_nup=$((hqf_nup + 1))
+    else
+        rm -f "$hqf_uo"; hqf_up_err="upscayl-bin failed"
+    fi
 }
 hqf_edit() {
     hqf_has "$1" || return 0
@@ -1243,6 +1320,9 @@ hqf_notify() {
         else hqf_note "File type: $hqf_ext"; fi
     fi
     if [ -n "$hqf_save_err" ]; then hqf_note "Could not save to $hqf_pics"; fi
+    if [ "$hqf_nup" -gt 1 ]; then hqf_note "$hqf_nup images upscaled \${hqf_up_scale}x"
+    elif [ "$hqf_nup" -eq 1 ]; then hqf_note "Upscaled \${hqf_up_scale}x"; fi
+    if [ -n "$hqf_up_err" ]; then hqf_note "Not upscaled: $hqf_up_err"; fi
     if [ "$hqf_sz1" -lt "$hqf_sz0" ]; then
         hqf_note "Shrunk losslessly: $(( (hqf_sz0 - hqf_sz1) * 100 / hqf_sz0 ))% smaller ($((hqf_sz0 / 1024)) KB → $((hqf_sz1 / 1024)) KB)"
     fi
@@ -1703,6 +1783,12 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
             }
 
             Shortcut {
+                sequence: "x"
+                enabled: !root.capturing && !root.picking && root.shown("upscale")
+                onActivated: root.cycleUpscale()
+            }
+
+            Shortcut {
                 sequence: "n"
                 enabled: !root.capturing && !root.picking && root.shown("name")
                 onActivated: root.toggleName()
@@ -2062,6 +2148,16 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
                     tipKey: "M"
                     tipDescription: "Strip removes hidden data (EXIF, XMP, comments, dates) from the saved, copied, shared and searched image. Keep leaves it. Click to switch; the default comes from config.toml."
                     onClicked: root.toggleStrip()
+                }
+
+                FileTypeButton {
+                    visible: root.shown("upscale")
+                    theme: overlay.themeRef
+                    title: "Upscale"
+                    label: root.upscaleMode === "auto" ? "Auto" : root.upscaleMode === "always" ? "On" : "Off"
+                    tipKey: "X"
+                    tipDescription: "Make the screenshot bigger and sharper with Upscayl's AI upscaler. Auto does it only for small images, On for every one. The model guesses detail, so check text that matters. Click to switch; the default comes from config.toml."
+                    onClicked: root.cycleUpscale()
                 }
 
                 FileTypeButton {

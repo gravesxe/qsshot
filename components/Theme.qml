@@ -94,6 +94,13 @@ Scope {
     readonly property var guiHide: source.guiHide !== undefined ? source.guiHide : []
     readonly property var searchEngines: source.searchEngines !== undefined ? source.searchEngines : ["google"]
     readonly property bool saveOptimise: String(_get("saveOptimise", true)) === "true"
+    // [upscale] section; see config.toml. mode is normalised in shell.qml.
+    readonly property string upscaleMode: String(_get("upscaleMode", "off"))
+    readonly property int upscaleMinEdge: Number(_get("upscaleMinEdge", 800)) || 800
+    readonly property int upscaleScale: Number(_get("upscaleScale", 2)) || 2
+    readonly property string upscaleModel: source.upscaleModel || ""
+    readonly property string upscaleModels: source.upscaleModels || ""
+    readonly property string upscaleBin: source.upscaleBin || ""
 
     function parseTOML(text) {
         let result = {

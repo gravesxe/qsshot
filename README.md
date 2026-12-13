@@ -20,6 +20,8 @@ OCR copies the text from a screenshot. Maths comes out as LaTeX and code as code
 
 Translate opens the OCR text in Google Translate, Bing Translator or DeepL in your browser.
 
+Upscale (off by default) makes small screenshots bigger and sharper with Upscayl's AI upscaler, before anything else uses them.
+
 Edit, Temp, Share, Upload, Lens, OCR and Translate can all be on at once.
 
 Hover tips show a name and key after 1 second over icon buttons, then a description after 2 seconds.
@@ -46,6 +48,7 @@ Region and window capture, satty or gradia for editing, and KDE Connect sharing 
 - `c`: copy the image, its file path, the upload link, or nothing, for this screenshot
 - `m`: strip or keep the image's metadata, for this screenshot
 - `n`: date or random file name, for this screenshot
+- `x`: upscale off, auto (small images only) or always, for this screenshot
 - `esc` / `q`: quit
 
 Every option is also on the bar at the bottom. An active action shows as a coloured pill. Click the pill to turn it off.
@@ -57,15 +60,16 @@ In region mode, a drag can start on one monitor and end on another. Parts of the
 Every capture goes through the same steps:
 
 1. **Capture** into a private temp directory (`mktemp -d` under `$XDG_RUNTIME_DIR`, or `/tmp` if that is unset). It is deleted on exit.
-2. **Edit** (optional) in satty. Copy or press Enter to keep the result, or `Ctrl+S` to save. Closing satty without either drops that image.
-3. **Clipboard:** with OCR on and Clipboard on Text, this step is skipped and OCR copies its text later. Otherwise the image is copied in the chosen file type, together with a PNG and the file itself, so it pastes in any app (see [Pasting in any app](#pasting-in-any-app)). In path mode this step comes after Save, and the file's path is copied as text instead. With None it is skipped (see [Clipboard: image, path, text or none](#clipboard-image-path-text-or-none)). With Upload on it gets the link instead, after the upload.
-4. **Save** to `~/Pictures/Screenshots` in the chosen file type (JPG by default, see [File type](#file-type)), unless Temp is on. Before that the file is shrunk losslessly and its metadata stripped (see [Metadata and lossless shrinking](#metadata-and-lossless-shrinking)).
-5. **Share** to your phone over KDE Connect. If no device answers, the notification says so.
-6. **Upload** (optional) to a temporary host, and copy the link (see [Upload](#upload)).
-7. **Lens** (image search) opens every chosen engine in your browser with the image on the clipboard. Press `Ctrl+V` in each page (see [Image search](#image-search)).
-8. **OCR** copies the text and shows a preview. It runs after Share and Lens, so they still get the image. The Clipboard pill starts on Text: pick Image, Path or Link instead and the text is only in the preview. If no text is found, the image is copied instead. If Lens is also on, the text replaces the image only after you have pasted once in each engine's page, or after 5 minutes.
-9. **Translate** (optional) opens the text in a translation site in your browser (see [Translate](#translate)).
-10. One notification lists what happened.
+2. **Upscale** (optional) with upscayl-bin, if the image is small or Upscale is set to always (see [Upscale](#upscale)). Every later step gets the bigger image.
+3. **Edit** (optional) in satty. Copy or press Enter to keep the result, or `Ctrl+S` to save. Closing satty without either drops that image.
+4. **Clipboard:** with OCR on and Clipboard on Text, this step is skipped and OCR copies its text later. Otherwise the image is copied in the chosen file type, together with a PNG and the file itself, so it pastes in any app (see [Pasting in any app](#pasting-in-any-app)). In path mode this step comes after Save, and the file's path is copied as text instead. With None it is skipped (see [Clipboard: image, path, text or none](#clipboard-image-path-text-or-none)). With Upload on it gets the link instead, after the upload.
+5. **Save** to `~/Pictures/Screenshots` in the chosen file type (JPG by default, see [File type](#file-type)), unless Temp is on. Before that the file is shrunk losslessly and its metadata stripped (see [Metadata and lossless shrinking](#metadata-and-lossless-shrinking)).
+6. **Share** to your phone over KDE Connect. If no device answers, the notification says so.
+7. **Upload** (optional) to a temporary host, and copy the link (see [Upload](#upload)).
+8. **Lens** (image search) opens every chosen engine in your browser with the image on the clipboard. Press `Ctrl+V` in each page (see [Image search](#image-search)).
+9. **OCR** copies the text and shows a preview. It runs after Share and Lens, so they still get the image. The Clipboard pill starts on Text: pick Image, Path or Link instead and the text is only in the preview. If no text is found, the image is copied instead. If Lens is also on, the text replaces the image only after you have pasted once in each engine's page, or after 5 minutes.
+10. **Translate** (optional) opens the text in a translation site in your browser (see [Translate](#translate)).
+11. One notification lists what happened.
 
 With Share, Upload, Lens or OCR on, a plain click in region mode does nothing. A stray click can't send the whole screen.
 
@@ -97,6 +101,7 @@ Temp keeps nothing in `~/Pictures`. Upload, Lens and OCR still work with Temp; t
 10. The `hqf-copy` helper (recommended, so JPG, WebP and other types paste in every app; without it the clipboard gets a PNG). Build it with `cargo build --release` in the repo (the Nix package ships it).
 11. The `hqf-upload` helper (optional, for Upload). Built with the others.
 12. A vision model and the `hqf-ocr` helper (optional, for OCR). Build the helper with `cargo build --release` in the repo (the Nix package ships it). For the default, install [Ollama](https://ollama.com) 0.13 or newer, then run `ollama pull deepseek-ocr:3b`.
+13. `upscayl-bin` (optional, for Upscale): the `upscayl-ncnn` package (nixpkgs; the Nix package ships it), or the one inside the Upscayl app. Needs a Vulkan GPU driver.
 
 ## Installation
 
@@ -247,6 +252,7 @@ Save:
   -c, --clipboard WHAT copy the image (default), the file's path, or none
   --metadata WHAT      strip (default) or keep the image's metadata
   --name WHAT          date (default) or random file name
+  --upscale WHEN       AI upscale: off, auto (small images only) or always
 
 Other:
   --no-dmabuf          fix a blank overlay on Nvidia Vulkan
@@ -270,6 +276,7 @@ hyprquickframe-plus --screen -f ask        # focused monitor, pick the type firs
 hyprquickframe-plus -t -l --engines google,yandex,tineye   # region, search it on three engines
 hyprquickframe-plus -t -u --expiry 1h      # region, upload, copy the link, save nothing
 hyprquickframe-plus --ratio 9:16           # region locked to 9:16 (a phone story)
+hyprquickframe-plus -t -o --upscale auto   # region, upscaled if small, copy the text
 ```
 
 It finds Quickshell as `quickshell`, `qs` or `noctalia-qs`, and finds `shell.qml` next to itself, in `~/.config/quickshell/HyprQuickFrame`, or in `/usr/share/hyprquickframe-plus`. Set `HQF_DIR` if yours lives elsewhere.
@@ -371,6 +378,7 @@ hide = ["share", "ocr"]
 | `type` | the Type pill |
 | `clipboard` | the Clipboard pill |
 | `metadata` | the Metadata pill |
+| `upscale` | the Upscale pill and `x` |
 | `ratio` | the Ratio pill and `Shift+R` |
 
 A hidden item's key goes too (`k` for Share, and so on). Region, Window, Edit and Temp can't be hidden. Command-line flags still work: `hyprquickframe-plus --share` shares even with Share hidden, and its pill shows next to the bar so you can still turn it off. A hidden pill's setting keeps its `config.toml` value, so `hide = ["metadata"]` with `stripMetadata = true` always strips.
@@ -480,6 +488,33 @@ optimise = true
 - WebP, AVIF, HEIC and JXL are lossy by default, so there is nothing lossless to gain; QOI, BMP and others have no options. These are left alone.
 
 This keeps the smallest of the encodings tried. It can't prove no smaller file exists; finding the smallest possible PNG is not practical. Shrinking runs after the clipboard copy, so the clipboard doesn't wait. A large PNG takes a few seconds, while the overlay is already gone. With Temp and only the image copied, nothing is kept, so it is skipped. The notification shows how much was saved.
+
+### Upscale
+
+```toml
+[upscale]
+# "off", "auto" (only when the short side is under minEdge pixels) or "always"
+mode = "off"
+minEdge = 800
+# 2, 3 or 4
+scale = 2
+# Empty: realesrgan-x4plus or upscayl-standard-4x, whichever is installed
+model = ""
+# Empty: next to upscayl-bin
+models = ""
+# Empty: upscayl-bin on PATH
+bin = ""
+```
+
+Upscale makes a screenshot bigger and sharper with [Upscayl](https://upscayl.org)'s command-line tool, `upscayl-bin` (Real-ESRGAN). It runs right after the capture, so editing, the clipboard, the saved file, upload, image search and OCR all get the bigger image. Annotations you draw are not upscaled.
+
+With `auto`, only small images are upscaled: those whose shorter side (width or height) is under `minEdge` pixels. A small region of text gets bigger; a full-screen capture is left as it is. With `always`, every screenshot is upscaled, which takes a few seconds on a big one. The notification says when an image was upscaled, or why it wasn't.
+
+Install `upscayl-ncnn` (it brings the Real-ESRGAN models), or point `bin` at the `upscayl-bin` inside the Upscayl app (in its `resources/bin` folder); its models are found next to it. The Upscayl app's models (`ultrasharp-4x`, `high-fidelity-4x`, `digital-art-4x`, ...) can be used with `model`; set `models` to their folder if upscayl-bin is from `upscayl-ncnn`. On NixOS the Upscayl app's own `upscayl-bin` only runs inside the app, so use `upscayl-ncnn`.
+
+The model guesses detail that isn't in the image. Text usually comes out cleaner, but a letter can come out changed, so check anything that matters. If upscayl-bin is missing or fails, the screenshot carries on at its normal size.
+
+The **Upscale** pill above the bar (or `x`) cycles Off → Auto → On for this screenshot only. `--upscale auto` (or `HQF_UPSCALE=auto`) sets the starting value for one run.
 
 ### Upload
 
@@ -640,6 +675,7 @@ Site and language are set in `config.toml` only. The text goes to the site in th
 - `HQF_NAME`: `date` or `random`, same as `--name`
 - `HQF_EXPIRY`: `1h`, `12h`, `24h` or `72h`, same as `--expiry`
 - `HQF_RATIO`: `free` or `W:H`, same as `--ratio`
+- `HQF_UPSCALE`: `off`, `auto` or `always`, same as `--upscale`
 - `HQF_OCR_PROVIDER`, `HQF_OCR_MODEL`, `HQF_OCR_ENDPOINT`, `HQF_OCR_PROMPT`, `HQF_OCR_API_KEY_ENV`, `HQF_OCR_TIMEOUT`, `HQF_OCR_TIDY`: override the `[ocr]` settings in `config.toml`
 - `QS_DISABLE_DMABUF=1`: fixes a blank overlay on Nvidia Vulkan (see Troubleshooting)
 

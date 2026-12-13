@@ -80,6 +80,11 @@ Save:
                        (5 to 10 random letters and digits) file names.
                        Default: [save] randomName in config.toml. N in
                        the overlay switches it for that screenshot only
+      --upscale WHEN   AI upscale with Upscayl (upscayl-bin): off, auto
+                       (only small images: short side under [upscale]
+                       minEdge, 800 px) or always. Default: [upscale]
+                       mode in config.toml (off). X in the overlay
+                       cycles it for that screenshot only
 
 Other:
       --no-dmabuf      Set QS_DISABLE_DMABUF=1 (fixes a blank overlay on
@@ -100,17 +105,19 @@ Examples:
   $PROG -c path                  Region, copy the saved file's path
   $PROG -t -u                    Region, upload, copy the link, save nothing
   $PROG -t -y                    Region, read the text, open it translated
+  $PROG -t -o --upscale auto     Region, upscale it if small, copy the text
   $PROG -l --engines google,yandex,tineye
                                  Region, search it on three engines
 
-Keys inside the overlay: r R(shift+r) w s a A(shift+a) e t k u l L(shift+l) o y f c m n,
+Keys inside the overlay: r R(shift+r) w s a A(shift+a) e t k u l L(shift+l) o y f c m n x,
 esc/q to quit.
 
 Environment:
   HQF_MODE, HQF_ACTION, HQF_FORMAT, HQF_CLIPBOARD, HQF_METADATA, HQF_ENGINES,
-  HQF_NAME, HQF_EXPIRY, HQF_RATIO
+  HQF_NAME, HQF_EXPIRY, HQF_RATIO, HQF_UPSCALE
                          Same as --mode, --action, --format, --clipboard,
-                         --metadata, --engines, --name, --expiry and --ratio.
+                         --metadata, --engines, --name, --expiry, --ratio
+                         and --upscale.
                          Options win.
   HQF_DIR                Directory holding shell.qml, if it is somewhere odd.
 
@@ -133,6 +140,7 @@ engines=""
 name=""
 expiry=""
 ratio=""
+upscale=""
 dry_run=0
 
 set_mode() {
@@ -225,6 +233,14 @@ set_name() {
     esac
 }
 
+set_upscale() {
+    m=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+    case "$m" in
+        off|auto|always) upscale="$m" ;;
+        *) die "bad upscale '$1' (use: off, auto or always)" ;;
+    esac
+}
+
 need_value() {
     [ "$2" -ge 2 ] || die "option '$1' needs a value"
 }
@@ -263,6 +279,8 @@ while [ $# -gt 0 ]; do
         --engines=*) set_engines "${1#*=}" ;;
         --name) need_value "$1" $#; set_name "$2"; shift ;;
         --name=*) set_name "${1#*=}" ;;
+        --upscale) need_value "$1" $#; set_upscale "$2"; shift ;;
+        --upscale=*) set_upscale "${1#*=}" ;;
         --no-dmabuf) export QS_DISABLE_DMABUF=1 ;;
         --dry-run) dry_run=1 ;;
         --) shift; break ;;
@@ -318,6 +336,7 @@ fi
 [ -z "$name" ] || export HQF_NAME="$name"
 [ -z "$expiry" ] || export HQF_EXPIRY="$expiry"
 [ -z "$ratio" ] || export HQF_RATIO="$ratio"
+[ -z "$upscale" ] || export HQF_UPSCALE="$upscale"
 
 if [ "$dry_run" -eq 1 ]; then
     echo "HQF_MODE=${HQF_MODE:-}"
@@ -329,6 +348,7 @@ if [ "$dry_run" -eq 1 ]; then
     echo "HQF_NAME=${HQF_NAME:-}"
     echo "HQF_EXPIRY=${HQF_EXPIRY:-}"
     echo "HQF_RATIO=${HQF_RATIO:-}"
+    echo "HQF_UPSCALE=${HQF_UPSCALE:-}"
     echo "QS_DISABLE_DMABUF=${QS_DISABLE_DMABUF:-}"
     echo "run: ${qs:-quickshell} -p $shell_dir -n"
     exit 0

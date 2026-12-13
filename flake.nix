@@ -30,6 +30,8 @@
           # Lossless shrinking (optional; ImageMagick alone works too)
           oxipng
           libjpeg_turbo
+          # Upscale (upscayl-bin with the Real-ESRGAN models)
+          upscayl-ncnn
         ];
 
       # hqf-ocr, hqf-copy, hqf-upload and hqf-sync-theme (Cargo.toml, scripts/*.rs)
