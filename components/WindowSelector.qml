@@ -66,6 +66,18 @@ Item {
     property real selectionHeight: 0
 
     property bool animateSelection: true
+    // True while jumping straight to a window (no spring from the old spot)
+    property bool snapping: false
+
+    // Select the window under (x, y) at once. Used when window mode is
+    // turned on, so the outline is there before the mouse moves.
+    function snapTo(x, y) {
+        snapping = true;
+        mouseX = x;
+        mouseY = y;
+        updateHovered();
+        snapping = false;
+    }
 
     function hitWindow(mx, my) {
         if (!monitor || !monitor.lastIpcObject)
@@ -96,10 +108,10 @@ Item {
         selectionHeight = hit.h;
     }
 
-    Behavior on selectionX { enabled: root.animateSelection; SpringAnimation { spring: 5; damping: 0.7; mass: 1.0; epsilon: 0.1 } }
-    Behavior on selectionY { enabled: root.animateSelection; SpringAnimation { spring: 5; damping: 0.7; mass: 1.0; epsilon: 0.1 } }
-    Behavior on selectionHeight { enabled: root.animateSelection; SpringAnimation { spring: 5; damping: 0.7; mass: 1.0; epsilon: 0.1 } }
-    Behavior on selectionWidth { enabled: root.animateSelection; SpringAnimation { spring: 5; damping: 0.7; mass: 1.0; epsilon: 0.1 } }
+    Behavior on selectionX { enabled: root.animateSelection && !root.snapping; SpringAnimation { spring: 5; damping: 0.7; mass: 1.0; epsilon: 0.1 } }
+    Behavior on selectionY { enabled: root.animateSelection && !root.snapping; SpringAnimation { spring: 5; damping: 0.7; mass: 1.0; epsilon: 0.1 } }
+    Behavior on selectionHeight { enabled: root.animateSelection && !root.snapping; SpringAnimation { spring: 5; damping: 0.7; mass: 1.0; epsilon: 0.1 } }
+    Behavior on selectionWidth { enabled: root.animateSelection && !root.snapping; SpringAnimation { spring: 5; damping: 0.7; mass: 1.0; epsilon: 0.1 } }
 
 
     ShaderEffect {

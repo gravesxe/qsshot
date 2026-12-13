@@ -228,8 +228,10 @@ Rectangle {
         Text {
             anchors.centerIn: parent
             text: tabItem.info.icon + "  " + tabItem.info.label
-            color: tabItem.bar.isToggle(tabItem.modelData) ? (tabItem.theme ? tabItem.theme.barText : "white") : (tabItem.bar.mode === tabItem.modelData ? (tabItem.theme ? tabItem.theme.accentText : "black") : (tabItem.theme ? tabItem.theme.barText : "white"))
-            font.weight: tabItem.bar.isToggle(tabItem.modelData) ? Font.Medium : (tabItem.bar.mode === tabItem.modelData ? Font.Bold : Font.Medium)
+            // Always the plain look: the highlight pill, drawn on top,
+            // carries its own copy of the selected label
+            color: tabItem.theme ? tabItem.theme.barText : "white"
+            font.weight: Font.Medium
             font.pixelSize: 15
             opacity: tabItem.collapsed ? 0 : 1
 
@@ -251,36 +253,6 @@ Rectangle {
             description: tabItem.info.desc || ""
             key: tabItem.info.key
             hovering: tabMouse.containsMouse && !tabMouse.pressed && !tabItem.collapsed && tabItem.info.hint !== ""
-        }
-
-        Behavior on width {
-            SpringAnimation {
-                spring: 4
-                damping: 0.25
-                mass: 1
-            }
-
-        }
-
-    }
-
-    Rectangle {
-        id: highlight
-
-        width: root.tabWidth(root.mode)
-        height: parent.height - 8
-        y: 4
-        radius: height / 2
-        color: theme ? theme.accent : "transparent"
-        x: root.tabCenterX(root.mode) - width / 2
-
-        Behavior on x {
-            SpringAnimation {
-                spring: 4
-                damping: 0.25
-                mass: 1
-            }
-
         }
 
         Behavior on width {
@@ -417,6 +389,62 @@ Rectangle {
 
             delegate: TabItem {
                 bar: root
+            }
+
+        }
+
+    }
+
+    Rectangle {
+        id: highlight
+
+        width: root.tabWidth(root.mode)
+        height: parent.height - 8
+        y: 4
+        radius: height / 2
+        color: theme ? theme.accent : "transparent"
+        // From the target width, not `width`: that one is animating, and
+        // each frame would hand x a new target and restart its animation
+        x: root.tabCenterX(root.mode) - root.tabWidth(root.mode) / 2
+        // Drawn over the tab row and clipped to the pill: it covers the
+        // plain labels and shows the selected-colour ones, so each label
+        // changes colour exactly where the pill edge passes while it slides
+        z: 1
+        clip: true
+
+        Repeater {
+            model: root.modes.filter((m) => !root.isToggle(m))
+
+            delegate: Text {
+                required property string modelData
+                readonly property var info: root.tabInfo[modelData] || {
+                    "icon": "",
+                    "label": modelData
+                }
+
+                x: root.tabCenterX(modelData) - highlight.x - width / 2
+                anchors.verticalCenter: parent.verticalCenter
+                text: info.icon + "  " + info.label
+                color: root.theme ? root.theme.accentText : "black"
+                font.weight: Font.Bold
+                font.pixelSize: 15
+            }
+
+        }
+
+        // One smooth ease-out, no bounce (a loose spring wobbled)
+        Behavior on x {
+            NumberAnimation {
+                duration: 260
+                easing.type: Easing.OutCubic
+            }
+
+        }
+
+        Behavior on width {
+            NumberAnimation {
+                duration: 260
+                easing.type: Easing.OutCubic
             }
 
         }

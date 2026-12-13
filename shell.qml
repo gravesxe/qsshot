@@ -1830,6 +1830,12 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
                 borderRadius: overlay.themeRef.borderRadius
                 outlineThickness: overlay.themeRef.outlineThickness
                 animateSelection: overlay.themeRef.animations
+                // Start on the window under the pointer, not at the last spot
+                onVisibleChanged: {
+                    if (visible)
+                        snapTo(regionSelection.pointerX - overlay.modelData.x, regionSelection.pointerY - overlay.modelData.y);
+
+                }
                 onRegionSelected: (x, y, width, height) => {
                     root.saveScreenshot(x, y, width, height, overlay.modelData.name);
                 }
@@ -2259,7 +2265,9 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
                 enabled: !root.capturing && !root.picking
                 onPointChanged: {
                     root.activeScreenName = overlay.modelData.name;
-                    if (root.mode === "region" && !regionSelector.pressed) {
+                    // Kept in every mode: window mode starts from it, and the
+                    // crosshair is in place when going back to region mode
+                    if (!regionSelector.pressed) {
                         // global, so every monitor's crosshair follows
                         regionSelection.pointerX = point.position.x + overlay.modelData.x;
                         regionSelection.pointerY = point.position.y + overlay.modelData.y;
