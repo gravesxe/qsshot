@@ -156,7 +156,7 @@ The flake also ships a Home Manager module. It installs the package and writes `
 
   programs.qsshot = {
     enable = true;
-    # Only the keys you want to change. Names match config.toml. I recommend only changing accent.
+    # Only the keys you want to change. Names match config.toml. Changing accent is the usual first step.
     settings = {
       accent = "#89b4fa";
       bar.text = "#80FFFFFF";
@@ -173,9 +173,10 @@ The flake also ships a Home Manager module. It installs the package and writes `
 
 Leave `settings` empty and no config file is written, so the defaults apply. The file is a read-only symlink into the Nix store, so change settings in Nix rather than editing it.
 
-A full theme example. Top-level keys come first; each `[section]` in `config.toml` becomes a nested attribute set:
+A full theme example. Top-level keys come first; each `[section]` in `config.toml` becomes a nested attribute set. These are the defaults, shown so you can see the names. **Set only the colours you want to change.**
 
 ```nix
+# DEFAULTS, for reference. Do not paste all of it: keep only what you change.
 programs.qsshot.settings = {
   # Active tab
   accent = "#58a6ff";
@@ -216,6 +217,79 @@ programs.qsshot.settings = {
 ```
 
 Colours accept `#RRGGBB`, `#RRGGBBAA` (alpha last, as in CSS), `rgb(r, g, b)` and `rgba(r, g, b, a)`.
+
+The behaviour options, with every value the text options take. Each key is in `config.toml` with a comment, and these names match it:
+
+> [!IMPORTANT]
+> **Do not copy this whole block into your config.** It lists every option so you can see the values, not so you can set them all. Set only the options you want different from the defaults. Anything you leave out keeps its default from `config.toml`, also after an update. Options you copy unchanged freeze today's defaults, so a better default in a later version never reaches you. Your config then holds only your changes, so it stays short.
+
+```nix
+# EXAMPLE OF ALL OPTIONS AND VALUES. Do not paste all of it.
+# Keep only the lines you want to change from the default.
+programs.qsshot.settings = {
+  freeze = true;                      # true or false
+  annotationTool = "satty";           # "satty" or "gradia"
+
+  # Hide overlay items you don't use. Region, Window, Edit and Temp stay.
+  gui.hide = [ "share" "ocr" ];       # lens share upload ocr translate screen all
+                                      # all-separate name type clipboard metadata
+                                      # upscale ratio
+
+  ocr = {
+    provider = "ollama";              # "ollama" or "openai"
+    endpoint = "";                    # empty = the provider's default
+    model = "deepseek-ocr:3b";        # any vision model
+    prompt = "auto";                  # "auto" or your own one-line prompt
+    apiKeyEnv = "";                   # NAME of an env var, openai only
+    timeout = 120;                    # seconds
+    tidy = true;
+  };
+
+  translate = {
+    enabled = false;
+    site = "google";                  # "google", "bing" or "deepl"
+    language = "en";                  # "en" "es" "fr" "de" "ja" "zh-CN" (Google) / "zh-Hans" (Bing) ...
+  };
+
+  upload = {
+    enabled = false;
+    expiry = "24h";                   # "1h", "12h", "24h" or "72h"
+    url = "";                         # empty = Litterbox
+    fileField = "file";
+    fields = [ "expires={hours}" ];   # placeholders: {expiry} {hours} {seconds} {env:NAME}
+    headers = [ "Authorization: Bearer {env:MY_UPLOAD_TOKEN}" ];
+    response = "";                    # empty = plain text, or a JSON path like "files.0.url"
+    timeout = 120;
+  };
+
+  search.engines = [ "google" "yandex" "bing" "tineye" ];
+                                      # also "lenso" "baidu" "sogou" "shutterstock", or [ "all" ]
+
+  save = {
+    format = "jpeg";                  # any type ImageMagick can write: "png" "webp" "avif" "jxl" ... or "ask"
+    quality = 0;                      # 1-100, 0 = ImageMagick's default
+    clipboard = "image";              # "image", "path" or "none"
+    stripMetadata = true;
+    randomName = false;
+    optimise = true;
+  };
+
+  region.ratio = "free";              # "free" or "W:H", e.g. "16:9" "9:16" "1:1" "1.91:1"
+
+  upscale = {
+    mode = "off";                     # "off", "auto" or "always"
+    minEdge = 800;                    # auto: shorter side under this many pixels
+    scale = 2;                        # 2, 3 or 4
+    model = "";                       # e.g. "ultrasharp-4x"; empty = first one installed
+    models = "";                      # empty = next to upscayl-bin
+    bin = "";                         # empty = upscayl-bin on PATH
+  };
+
+  hooks.postSaveHook = "";            # %f path, %n name, %d folder, %t timestamp
+};
+```
+
+Upscale model names: `realesrgan-x4plus` and `realesrgan-x4plus-anime` (upscayl-ncnn, which the Nix package ships), `upscayl-standard-4x`, `upscayl-lite-4x`, `high-fidelity-4x`, `ultrasharp-4x`, `remacri-4x`, `digital-art-4x` and `ultramix-balanced-4x` (Upscayl app).
 
 ## Command line
 
