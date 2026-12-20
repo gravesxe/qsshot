@@ -93,11 +93,11 @@ Scope {
     readonly property real editBlur: Math.max(1, Number(_get("editBlur", 8)) || 8)
     // Text tool: size in pixels, background box on, font (fontconfig name)
     readonly property string editCircle: String(_get("editCircle", "outline")).trim().toLowerCase() === "fill" ? "fill" : "outline"
-    // Eraser: "stroke" (sweep over shapes), "box" or "circle" (drag a region)
-    readonly property string editEraser: {
-        const v = String(_get("editEraser", "stroke")).trim().toLowerCase();
-        return ["box", "circle"].indexOf(v) !== -1 ? v : "stroke";
-    }
+    // Eraser: "stroke" (removes whole shapes) or "pixels" (rubs out pixels
+    // with a "circle" or "box" tip, editEraserSize px)
+    readonly property string editEraser: String(_get("editEraser", "stroke")).trim().toLowerCase() === "pixels" ? "pixels" : "stroke"
+    readonly property string editEraserShape: String(_get("editEraserShape", "circle")).trim().toLowerCase() === "box" ? "box" : "circle"
+    readonly property real editEraserSize: Math.max(2, Math.min(200, Number(_get("editEraserSize", 20)) || 20))
     readonly property string editHighlight: String(_get("editHighlight", "box")).trim().toLowerCase() === "line" ? "line" : "box"
     readonly property real editHighlightHeight: Math.max(4, Number(_get("editHighlightHeight", 22)) || 22)
     readonly property real editHighlightOpacity: {

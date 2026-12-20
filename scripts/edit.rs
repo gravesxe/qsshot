@@ -28,6 +28,10 @@
 //!            {"t": "brush", "p": [x0, y0, x1, y1, ...], "c", "s", "r"?}
 //!             a freehand stroke through the points (smoothed, see brush_path);
 //!             round ends and joins with r, else flat ends and bevel joins
+//!            {"t": "erase", "p": [x0, y0, ...], "s": size, "shape": "circle" | "box"}
+//!             pixel eraser: clears the shapes before it (not the
+//!             screenshot) along the points, round tip s across or a square
+//!             one s wide (see square_sweep)
 //!            coordinates relative to the area's top-left corner; r, o, f
 //!            and b may be left out
 //! A blur box blurs the screenshot itself (not the shapes under it, which it
@@ -43,7 +47,7 @@ use ab_glyph::{Font, FontVec, PxScale, ScaleFont, VariableFont, point};
 use serde_json::Value;
 use std::process::ExitCode;
 use tiny_skia::{
-    Color, FillRule, IntRect, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap,
+    BlendMode, Color, FillRule, IntRect, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap,
     PixmapPaint, Stroke, Transform,
 };
 
@@ -71,6 +75,10 @@ enum Op {
     /// Numbered marker: a filled circle (centre x, y, diameter d) with
     /// `n` in `text_color`, `size` px per em, centred by the digits' ink
     Marker { x: f32, y: f32, d: f32, n: u32, color: Color, text_color: Color, size: f32 },
+    /// Pixel eraser: clears the shapes drawn before it (never the
+    /// screenshot) along the points, with a round tip `size` across or a
+    /// square one `size` wide
+    Erase { pts: Vec<Pt>, size: f32, square: bool },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -144,6 +152,18 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
     }
     let mut ops = Vec::new();
     for op in v.get("ops").and_then(Value::as_array).ok_or("missing \"ops\" array")? {
+        if op.get("t").and_then(Value::as_str) == Some("erase") {
+            let nums = points(op)?;
+            if nums.is_empty() {
+                return Err("\"p\" needs an x, y pair".into());
+            }
+            ops.push(Op::Erase {
+                pts: nums.chunks(2).map(|c| (c[0], c[1])).collect(),
+                size: num(op, "s")?.max(1.0),
+                square: op.get("shape").and_then(Value::as_str) == Some("box"),
+            });
+            continue;
+        }
         let color = op
             .get("c")
             .and_then(Value::as_str)
@@ -240,15 +260,8 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
                 size: num(op, "size")?.max(1.0),
             },
             Some("brush") => {
-                let nums = op
-                    .get("p")
-                    .and_then(Value::as_array)
-                    .ok_or("missing \"p\" array")?
-                    .iter()
-                    .map(|n| n.as_f64().filter(|n| n.is_finite()).map(|n| n as f32))
-                    .collect::<Option<Vec<f32>>>()
-                    .ok_or("bad number in \"p\"")?;
-                if nums.len() < 4 || nums.len() % 2 != 0 {
+                let nums = points(op)?;
+                if nums.len() < 4 {
                     return Err("\"p\" needs two or more x, y pairs".into());
                 }
                 Op::Brush { pts: nums.chunks(2).map(|c| (c[0], c[1])).collect(), color, width, round: opt_bool(op, "r") }
@@ -258,6 +271,71 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
     }
     let font = v.get("font").and_then(Value::as_str).filter(|f| !f.is_empty()).unwrap_or(DEFAULT_FONT).to_string();
     Ok(Doc { w, h, font, ops })
+}
+
+/// A shape's "p" array: x, y pairs, flattened
+fn points(op: &Value) -> Result<Vec<f32>, String> {
+    let nums = op
+        .get("p")
+        .and_then(Value::as_array)
+        .ok_or("missing \"p\" array")?
+        .iter()
+        .map(|n| n.as_f64().filter(|n| n.is_finite()).map(|n| n as f32))
+        .collect::<Option<Vec<f32>>>()
+        .ok_or("bad number in \"p\"")?;
+    if nums.len() % 2 != 0 {
+        return Err("\"p\" needs x, y pairs".into());
+    }
+    Ok(nums)
+}
+
+/// Convex hull (counter-clockwise, monotone chain)
+fn hull(mut pts: Vec<Pt>) -> Vec<Pt> {
+    pts.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    pts.dedup();
+    if pts.len() < 3 {
+        return pts;
+    }
+    let cross = |o: Pt, a: Pt, b: Pt| (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0);
+    let mut out: Vec<Pt> = Vec::new();
+    for pass in 0..2 {
+        let start = out.len();
+        let it: Box<dyn Iterator<Item = &Pt>> = if pass == 0 { Box::new(pts.iter()) } else { Box::new(pts.iter().rev()) };
+        for &p in it {
+            while out.len() >= start + 2 && cross(out[out.len() - 2], out[out.len() - 1], p) <= 0.0 {
+                out.pop();
+            }
+            out.push(p);
+        }
+        out.pop();
+    }
+    out
+}
+
+/// A square eraser's sweep: for each step between points, the hull of the
+/// square (half side `h`, upright) at both ends; one square for one point.
+/// Same as `squareSweep` in EditLayer.qml.
+fn square_sweep(pts: &[Pt], h: f32) -> Option<Path> {
+    let corners = |p: Pt| [(p.0 - h, p.1 - h), (p.0 + h, p.1 - h), (p.0 + h, p.1 + h), (p.0 - h, p.1 + h)];
+    let mut pb = PathBuilder::new();
+    let mut add = |poly: Vec<Pt>| {
+        if let Some((first, rest)) = poly.split_first() {
+            pb.move_to(first.0, first.1);
+            for p in rest {
+                pb.line_to(p.0, p.1);
+            }
+            pb.close();
+        }
+    };
+    if pts.len() == 1 {
+        add(corners(pts[0]).to_vec());
+    }
+    for w in pts.windows(2) {
+        let mut v = corners(w[0]).to_vec();
+        v.extend(corners(w[1]));
+        add(hull(v));
+    }
+    pb.finish()
 }
 
 /// Arrow parts: the shaft (start, end) and the head triangle (tip, left,
@@ -551,9 +629,11 @@ fn draw_marker(pixmap: &mut Pixmap, font: &FontVec, (x, y): Pt, d: f32, n: u32, 
     }
 }
 
-fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
-    let sx = pixmap.width() as f32 / doc.w;
-    let sy = pixmap.height() as f32 / doc.h;
+/// Draws the shapes on a clear layer laid over the image afterwards, so a
+/// pixel eraser clears shapes and never the screenshot.
+fn draw(image: &mut Pixmap, doc: &Doc) -> Result<(), String> {
+    let sx = image.width() as f32 / doc.w;
+    let sy = image.height() as f32 / doc.h;
     // Stroke widths follow the mean scale (equal unless the area was stretched)
     let sw = (sx + sy) / 2.0;
     let t = Transform::identity();
@@ -563,7 +643,9 @@ fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
         .ops
         .iter()
         .any(|op| matches!(op, Op::Rect { style: BoxStyle::Blur, .. }))
-        .then(|| pixmap.clone());
+        .then(|| image.clone());
+    let mut layer = Pixmap::new(image.width(), image.height()).ok_or("image too big")?;
+    let pixmap = &mut layer;
     for op in &doc.ops {
         match *op {
             Op::Arrow { x1, y1, x2, y2, color, width, round, open } => {
@@ -644,6 +726,32 @@ fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
                     draw_marker(pixmap, font, (x * sx, y * sy), d * sw, n, (color, text_color), size * sw);
                 }
             }
+            Op::Erase { ref pts, size, square } => {
+                let scaled: Vec<Pt> = pts.iter().map(|&(x, y)| (x * sx, y * sy)).collect();
+                let size = size * sw;
+                // Opaque paint, destination-out: clears what it covers
+                let mut clear = Paint { blend_mode: BlendMode::DestinationOut, anti_alias: true, ..Paint::default() };
+                clear.set_color(Color::BLACK);
+                if square {
+                    if let Some(path) = square_sweep(&scaled, size / 2.0) {
+                        pixmap.fill_path(&path, &clear, FillRule::Winding, t, None);
+                    }
+                } else {
+                    let mut pb = PathBuilder::new();
+                    pb.move_to(scaled[0].0, scaled[0].1);
+                    for p in &scaled[1..] {
+                        pb.line_to(p.0, p.1);
+                    }
+                    if scaled.len() == 1 {
+                        // A dot: a zero-length line keeps its round caps
+                        pb.line_to(scaled[0].0 + 0.01, scaled[0].1);
+                    }
+                    let stroke = Stroke { width: size, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
+                    if let Some(path) = pb.finish() {
+                        pixmap.stroke_path(&path, &clear, &stroke, t, None);
+                    }
+                }
+            }
             Op::Brush { ref pts, color, width, round } => {
                 let scaled: Vec<Pt> = pts.iter().map(|&(x, y)| (x * sx, y * sy)).collect();
                 // Bevel, not miter, when flat: Qt and tiny-skia cut miters at different limits
@@ -677,6 +785,7 @@ fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
             }
         }
     }
+    image.draw_pixmap(0, 0, layer.as_ref(), &PixmapPaint::default(), t, None);
     Ok(())
 }
 
@@ -844,6 +953,41 @@ mod tests {
         let doc = parse_doc(r##"{"w":10,"h":10,"ops":[{"t":"arrow","x1":5,"y1":5,"x2":5.2,"y2":5.2,"c":"#ff0000","s":4}]}"##).unwrap();
         draw(&mut p, &doc).unwrap();
         assert_eq!(rgb(&p, 5, 5), WHITE);
+    }
+
+    #[test]
+    fn erase_clears_earlier_shapes_only() {
+        // A filled red box, a round erase across its middle, then a blue
+        // box drawn after it over the same spot
+        let doc = r##"{"w":100,"h":100,"ops":[
+            {"t":"rect","x":10,"y":10,"w":80,"h":80,"c":"#ff0000","s":2,"f":"fill"},
+            {"t":"erase","p":[0,50,100,50],"s":10},
+            {"t":"rect","x":70,"y":40,"w":20,"h":20,"c":"#0000ff","s":2,"f":"fill"}]}"##;
+        let p = drawn(100, 100, doc);
+        assert_eq!(rgb(&p, 30, 50), WHITE); // erased down to the screenshot
+        assert_eq!(rgb(&p, 30, 40), RED); // outside the eraser's 10 px
+        assert_eq!(rgb(&p, 80, 50), (0, 0, 255)); // drawn after: untouched
+        // The screenshot itself is never erased
+        let mut img = blank(100, 100);
+        img.fill(Color::from_rgba8(0, 255, 0, 255));
+        draw(&mut img, &parse_doc(r##"{"w":100,"h":100,"ops":[{"t":"erase","p":[50,50],"s":20}]}"##).unwrap()).unwrap();
+        assert_eq!(rgb(&img, 50, 50), (0, 255, 0));
+    }
+
+    #[test]
+    fn erase_square_tip() {
+        let fill = r##"{"t":"rect","x":0,"y":0,"w":100,"h":100,"c":"#ff0000","s":2,"f":"fill"}"##;
+        let round = drawn(100, 100, &format!(r#"{{"w":100,"h":100,"ops":[{fill},{{"t":"erase","p":[50,50],"s":20}}]}}"#));
+        let square = drawn(100, 100, &format!(r#"{{"w":100,"h":100,"ops":[{fill},{{"t":"erase","p":[50,50],"s":20,"shape":"box"}}]}}"#));
+        // The corner of a 20 px square is outside a 20 px circle
+        assert_eq!(rgb(&round, 58, 58), RED);
+        assert_eq!(rgb(&square, 58, 58), WHITE);
+        assert_eq!(rgb(&square, 62, 50), RED);
+        // A diagonal sweep of a square covers the hull, not just the ends
+        let swept = drawn(100, 100, &format!(r#"{{"w":100,"h":100,"ops":[{fill},{{"t":"erase","p":[20,20,80,80],"s":10,"shape":"box"}}]}}"#));
+        assert_eq!(rgb(&swept, 50, 50), WHITE);
+        assert_eq!(rgb(&swept, 54, 46), WHITE); // the swept side, past a circle's reach
+        assert_eq!(rgb(&swept, 60, 40), RED);
     }
 
     fn drawn(w: u32, h: u32, json: &str) -> Pixmap {

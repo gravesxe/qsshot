@@ -111,8 +111,11 @@ Scope {
         "textFill": chosenEditStyle.textFill ?? theme.editTextBackground,
         "highlightLine": chosenEditStyle.highlightLine ?? theme.editHighlight === "line",
         "circleFill": chosenEditStyle.circleFill ?? theme.editCircle === "fill",
-        // Eraser: "stroke" (sweep), "box" or "circle" (drag a region)
-        "eraserShape": chosenEditStyle.eraserShape ?? theme.editEraser,
+        // Eraser: "stroke" (whole shapes) or "pixels" (a real eraser, tip
+        // "circle" or "box", eraserSize px)
+        "eraserMode": chosenEditStyle.eraserMode ?? theme.editEraser,
+        "eraserShape": chosenEditStyle.eraserShape ?? theme.editEraserShape,
+        "eraserSize": chosenEditStyle.eraserSize ?? theme.editEraserSize,
         // Sizes in pixels: line width, blur strength, font size, marker
         // diameter, highlight band height (the Size pill)
         "strokeSize": chosenEditStyle.strokeSize ?? theme.editWidth,
@@ -1020,7 +1023,7 @@ Scope {
             o.y1 += dy;
             o.x2 += dx;
             o.y2 += dy;
-        } else if (o.t === "brush") {
+        } else if (o.t === "brush" || o.t === "erase") {
             o.p = o.p.map((v, k) => v + (k % 2 ? dy : dx));
         } else {
             o.x += dx;
@@ -2891,6 +2894,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 swatches: overlay.themeRef.editPalette
                 colourOpen: root.editColourOpen
                 sizeOpen: root.editSizeOpen
+                eraserSize: root.editStyle.eraserSize
                 backdrop: overlay.backdrop
                 offsetX: overlay.modelData.x
                 offsetY: overlay.modelData.y
@@ -2914,12 +2918,6 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 onOpChanged: (i, op) => root.setEditOp(i, op)
                 onErased: (i) => {
                     root.editOps = root.editOps.filter((_, k) => k !== i);
-                    root.editSelected = -1;
-                    root.editGroup = [];
-                }
-                onErasedAll: (indices) => {
-                    root.pushEditHistory();
-                    root.editOps = root.editOps.filter((_, k) => indices.indexOf(k) === -1);
                     root.editSelected = -1;
                     root.editGroup = [];
                 }

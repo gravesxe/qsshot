@@ -277,10 +277,14 @@ straighten = true
 markerSize = 28
 # Circle (C): "outline" or "fill". Hold Shift while dragging for a circle.
 circle = "outline"
-# Eraser (E): "stroke" (sweep over shapes, each one touched goes), "box" or
-# "circle" (drag a region; every shape it touches goes on release). The
-# Stroke, Box and Circle pills switch it.
+# Eraser (E): "stroke" (removes every shape you sweep over) or "pixels"
+# (rubs out the pixels of what you drew, like a real eraser; the screenshot
+# stays). The Stroke and Pixels pills switch it.
 eraser = "stroke"
+# Pixels eraser tip: "circle" or "box", and its size in pixels (2 - 200;
+# the Size pill changes it)
+eraserShape = "circle"
+eraserSize = 20
 # Highlighter (H): "box" (drag any box) or "line" (drag along a line of
 # text: a band highlightHeight pixels tall). The Line pill switches it.
 highlight = "box"
