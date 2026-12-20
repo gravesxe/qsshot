@@ -37,7 +37,9 @@ Mode (what to capture; pick one):
 Actions (what to do with the capture; combine freely):
   -a, --action LIST    Enable actions. LIST is separated by commas, + or
                        spaces, e.g. -a edit,temp
-  -e, --edit           Open the capture in satty (or gradia) first
+  -e, --edit           Draw arrows and boxes on the area before it is
+                       captured (or open it in satty/gradia, see
+                       annotationTool in config.toml)
   -t, --temp           Clipboard only. Do not save to ~/Pictures/Screenshots
   -s, --share          Send to your phone over KDE Connect
   -u, --upload         Upload to a temporary public host (Litterbox by

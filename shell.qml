@@ -48,6 +48,39 @@ Scope {
     readonly property var envActions: String(Quickshell.env("HQF_ACTION") || "").toLowerCase().split(/[\s,+]+/).filter((a) => a.length > 0)
     property bool tempActive: envActions.indexOf("temp") !== -1
     property bool editActive: envActions.indexOf("edit") !== -1
+    // Built-in editor (annotationTool = "builtin"): with Edit on, the picked
+    // area stays up to draw on (components/EditLayer.qml). Drawing inside it
+    // adds a shape, a drag outside picks a new area, Enter captures.
+    // hqf-edit (scripts/edit.rs) burns the shapes in after capture and
+    // upscale. Shapes belong to one area and are never kept between runs.
+    readonly property bool inlineEdit: editActive && theme.annotationTool !== "satty" && theme.annotationTool !== "gradia"
+    property bool editing: false
+    // The area being edited: x, y, w, h in global layout coordinates, plus
+    // the saveScreenshot arguments it came from (lx, ly, screen)
+    property var editArea: null
+    // Shapes in area coordinates ({t: "arrow", x1, y1, x2, y2, c, s} or
+    // {t: "rect", x, y, w, h, c, s}), newest on top. Undo keeps whole
+    // lists: editPast before each change, editFuture the undone ones.
+    property var editOps: []
+    property var editPast: []
+    property var editFuture: []
+    // Shape picked with the Select tool (index in editOps), -1 = none
+    property int editSelected: -1
+    // The shape being drawn (shown on every monitor the area covers)
+    property var editCurrent: null
+    property string editTool: "arrow"
+    onEditToolChanged: editSelected = -1
+    // Edit turned off, or another mode picked, while editing: drop the area
+    onEditActiveChanged: {
+        if (!editActive && editing)
+            leaveEdit(false);
+    }
+    onModeChanged: {
+        if (editing)
+            leaveEdit(false);
+    }
+    // Set by finishEdit for the one saveScreenshot call that captures
+    property bool editConfirmed: false
     property bool shareActive: envActions.indexOf("share") !== -1
     property bool lensActive: envActions.indexOf("lens") !== -1
     // Translate needs OCR's text, so it turns OCR on (also when it is on
@@ -582,6 +615,12 @@ Scope {
         const waiting = pendingCapture !== null;
         pendingCapture = null;
         formatPicking = false;
+        // Picker cancelled after Done: back to the area and its shapes
+        if (waiting && root.editConfirmed) {
+            root.editConfirmed = false;
+            root.editing = true;
+            return ;
+        }
         if (waiting && instantCapture !== "")
             Qt.quit();
 
@@ -630,20 +669,23 @@ Scope {
         return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
     }
 
-    function grimGeometry(x, y, width, height, screenName) {
-        // "*": x/y are already global layout coordinates (e.g. a selection
-        // spanning several monitors), so no monitor offset is added.
+    // Monitor-local x/y to global layout coordinates. "*": already global
+    // (e.g. a selection spanning several monitors).
+    function toGlobal(x, y, screenName) {
         if (screenName === "*")
-            return `${Math.round(x)},${Math.round(y)} ${Math.round(width)}x${Math.round(height)}`;
+            return { x: x, y: y };
 
         let target = null;
         for (const m of Hyprland.monitors.values) {
             if (m.name === screenName) { target = m; break; }
         }
         if (!target) target = hyprlandMonitor;
-        const mx = target.lastIpcObject.x;
-        const my = target.lastIpcObject.y;
-        return `${Math.round(x + mx)},${Math.round(y + my)} ${Math.round(width)}x${Math.round(height)}`;
+        return { x: x + target.lastIpcObject.x, y: y + target.lastIpcObject.y };
+    }
+
+    function grimGeometry(x, y, width, height, screenName) {
+        const g = toGlobal(x, y, screenName);
+        return `${Math.round(g.x)},${Math.round(g.y)} ${Math.round(width)}x${Math.round(height)}`;
     }
 
     function runPostSaveHook() {
@@ -705,7 +747,7 @@ Scope {
             }
         }
         const s = [root.ocrFn + root.translateFn + root.lensFn + root.uploadFn + root.cursorFns + root.pipelineFns + root.scratchDirCmd, `hqf_focus=${focus}; hqf_pics=${shellEscape(dir)}; hqf_lens_hold=${root.lensActive && (root.copyText || root.copyPath || root.copyLink) ? 1 : ""}; hqf_ocr_copy=${root.copyText ? 1 : ""}; hqf_expiry=${shellEscape(root.uploadExpiry)}`,
-            `hqf_fmt=${shellEscape(root.saveFormat)}; hqf_ext=${shellEscape(formatExt(root.saveFormat))}; hqf_quality=${Math.max(0, Math.min(100, Math.round(theme.saveQuality || 0)))}; hqf_strip=${root.stripMetadata ? 1 : ""}; hqf_opt=${theme.saveOptimise ? 1 : ""}; hqf_mime=${shellEscape(formatMime(root.saveFormat))}; hqf_copy_bin=${shellEscape(root.copyLocalBin)}`];
+            `hqf_fmt=${shellEscape(root.saveFormat)}; hqf_ext=${shellEscape(formatExt(root.saveFormat))}; hqf_quality=${Math.max(0, Math.min(100, Math.round(theme.saveQuality || 0)))}; hqf_strip=${root.stripMetadata ? 1 : ""}; hqf_opt=${theme.saveOptimise ? 1 : ""}; hqf_mime=${shellEscape(formatMime(root.saveFormat))}; hqf_copy_bin=${shellEscape(root.copyLocalBin)}; hqf_edit_bin=${shellEscape(root.editLocalBin)}`];
         // With freeze the shot is cut from the stills the overlay shows (the
         // patch only when the cursor is shown). If grim has to capture the
         // screen instead, the live cursor (the + of the overlay) is hidden
@@ -727,7 +769,12 @@ Scope {
             for (let i = 0; i < images.length; i++)
                 s.push(`hqf_upscale ${i}`);
         }
-        if (root.editActive && !gradia) {
+        // Built-in editor: the shapes drawn on the overlay (one image).
+        // Anything it can't take (All separate) still opens satty.
+        if (root.editConfirmed && root.editArea) {
+            if (root.editOps.length > 0)
+                s.push(`hqf_annotate 0 ${shellEscape(editJson())}`);
+        } else if (root.editActive && !gradia) {
             for (let i = 0; i < images.length; i++)
                 s.push(`hqf_edit ${i}`);
         }
@@ -805,6 +852,11 @@ Scope {
         if (root.capturing || root.picking)
             return ;
 
+        // Built-in editor: keep the area up to draw on first
+        if (root.inlineEdit && !root.editConfirmed) {
+            startEditing(x, y, width, height, screenName);
+            return ;
+        }
         const dir = screenshotsDir();
         const timestamp = Qt.formatDateTime(new Date(), "yyyy-MM-dd_hh-mm-ss");
         root.lastTimestamp = timestamp;
@@ -813,6 +865,93 @@ Scope {
             "base": `${dir}/screenshot-${timestamp}`,
             "focused": true
         }], dir);
+    }
+
+    function startEditing(x, y, width, height, screenName) {
+        const g = toGlobal(x, y, screenName);
+        root.editArea = { x: g.x, y: g.y, w: width, h: height, lx: x, ly: y, screen: screenName };
+        root.editOps = [];
+        root.editPast = [];
+        root.editFuture = [];
+        root.editSelected = -1;
+        root.editCurrent = null;
+        regionSelection.show(g.x, g.y, width, height);
+        root.editing = true;
+    }
+
+    // Leave the editor; the shapes go. keepBox: a drag outside starts a new
+    // box itself, so the old one must not be cleared under it.
+    function leaveEdit(keepBox) {
+        root.editing = false;
+        root.editOps = [];
+        root.editPast = [];
+        root.editFuture = [];
+        root.editSelected = -1;
+        root.editCurrent = null;
+        if (!keepBox && root.editArea)
+            regionSelection.clear(root.editArea.x, root.editArea.y);
+        root.editArea = null;
+    }
+
+    function finishEdit() {
+        const a = root.editArea;
+        if (!a)
+            return ;
+        root.editCurrent = null;
+        root.editing = false;
+        root.editConfirmed = true;
+        saveScreenshot(a.lx, a.ly, a.w, a.h, a.screen);
+    }
+
+    // Call before a change that undo should take back
+    function pushEditHistory() {
+        root.editPast = root.editPast.concat([root.editOps]);
+        root.editFuture = [];
+    }
+
+    function addEditOp(op) {
+        pushEditHistory();
+        root.editOps = root.editOps.concat([op]);
+    }
+
+    // Replace shape i (a move or resize in progress; the Select tool pushes
+    // history once, when the drag starts to change something)
+    function setEditOp(i, op) {
+        const ops = root.editOps.slice();
+        ops[i] = op;
+        root.editOps = ops;
+    }
+
+    function deleteSelectedOp() {
+        const i = root.editSelected;
+        if (i < 0 || i >= root.editOps.length)
+            return ;
+        pushEditHistory();
+        root.editOps = root.editOps.filter((_, k) => k !== i);
+        root.editSelected = -1;
+    }
+
+    function undoEdit() {
+        if (root.editPast.length === 0)
+            return ;
+        root.editFuture = root.editFuture.concat([root.editOps]);
+        root.editOps = root.editPast[root.editPast.length - 1];
+        root.editPast = root.editPast.slice(0, -1);
+        root.editSelected = -1;
+    }
+
+    function redoEdit() {
+        if (root.editFuture.length === 0)
+            return ;
+        root.editPast = root.editPast.concat([root.editOps]);
+        root.editOps = root.editFuture[root.editFuture.length - 1];
+        root.editFuture = root.editFuture.slice(0, -1);
+        root.editSelected = -1;
+    }
+
+    // What hqf-edit reads: the area's size and its shapes
+    function editJson() {
+        return JSON.stringify({ w: root.editArea.w, h: root.editArea.h, ops: root.editOps });
     }
 
     function runCapture(cmd) {
@@ -824,7 +963,7 @@ Scope {
         // meanwhile. Shrinking can take a second on a big screen too. Hidden
         // once the pipeline prints "hqf:captured" (grim must see the overlay,
         // and hiding the cursor first can take up to ~1.5 s).
-        root.hideAfterCapture = root.editActive || root.shareActive || root.uploadActive || root.lensActive || root.ocrActive || theme.saveOptimise || root.upscaleMode !== "off";
+        root.hideAfterCapture = (root.editActive && !root.editConfirmed) || root.shareActive || root.uploadActive || root.lensActive || root.ocrActive || theme.saveOptimise || root.upscaleMode !== "off";
     }
 
     property bool hideAfterCapture: false
@@ -1036,6 +1175,7 @@ hqf_translate() {
 
     // hqf-copy (scripts/clip.rs): a build in the repo wins over PATH, as for hqf-ocr
     readonly property string copyLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/hqf-copy").toString().replace(/^file:\/\//, ""))
+    readonly property string editLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/hqf-edit").toString().replace(/^file:\/\//, ""))
     readonly property string ocrLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/hqf-ocr").toString().replace(/^file:\/\//, ""))
     readonly property string ocrFn: "hqf_ocr() { "
         + "notify-send -a HyprQuickFrame -t 4000 'Extracting text…' " + shellEscape("OCR with " + (theme.ocrModel || "deepseek-ocr:3b")) + "; "
@@ -1273,6 +1413,16 @@ hqf_upscale() {
     else
         rm -f "$hqf_uo"; hqf_up_err="upscayl-bin failed"
     fi
+}
+# hqf_annotate I JSON: draw the overlay's shapes into image I (hqf-edit; a
+# build in the repo wins over PATH). On failure the image stays as it was
+# and hqf_edit_err says why.
+hqf_edit_err=
+hqf_annotate() {
+    hqf_has "$1" || return 0
+    hqf_eb=$hqf_edit_bin
+    [ -x "$hqf_eb" ] || hqf_eb=$(command -v hqf-edit) || { hqf_edit_err="hqf-edit not found (cargo build --release)"; return 0; }
+    hqf_x=$("$hqf_eb" "$hqf_dir/$1.png" "$2" 2>&1) || hqf_edit_err="\${hqf_x:-hqf-edit failed}"
 }
 hqf_edit() {
     hqf_has "$1" || return 0
@@ -1533,6 +1683,7 @@ hqf_notify() {
     if [ "$hqf_nup" -gt 1 ]; then hqf_note "$hqf_nup images upscaled \${hqf_up_scale}x"
     elif [ "$hqf_nup" -eq 1 ]; then hqf_note "Upscaled \${hqf_up_scale}x"; fi
     if [ -n "$hqf_up_err" ]; then hqf_note "Not upscaled: $hqf_up_err"; fi
+    if [ -n "$hqf_edit_err" ]; then hqf_note "Drawings not added: $hqf_edit_err"; fi
     if [ "$hqf_sz1" -lt "$hqf_sz0" ]; then
         hqf_note "Shrunk losslessly: $(( (hqf_sz0 - hqf_sz1) * 100 / hqf_sz0 ))% smaller ($((hqf_sz0 / 1024)) KB → $((hqf_sz1 / 1024)) KB)"
     fi
@@ -1878,6 +2029,10 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                         root.cancelEngines();
                     else if (root.ratioPicking)
                         root.ratioPicking = false;
+                    else if (root.editing && root.editSelected >= 0)
+                        root.editSelected = -1;
+                    else if (root.editing)
+                        root.leaveEdit(false);
                     else
                         Qt.quit();
                 }
@@ -1965,6 +2120,51 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 onActivated: root.pickRatio(root.ratioIndex)
             }
 
+            // Built-in editor keys (same reason as above). The bar and the
+            // other keys stay on while editing; where a key is taken by both
+            // (a, r), the editor wins.
+            Shortcut {
+                sequence: "v"
+                enabled: root.editing && !root.picking
+                onActivated: root.editTool = "select"
+            }
+
+            Shortcut {
+                sequence: "a"
+                enabled: root.editing && !root.picking
+                onActivated: root.editTool = "arrow"
+            }
+
+            Shortcut {
+                sequences: ["r", "b"]
+                enabled: root.editing && !root.picking
+                onActivated: root.editTool = "rect"
+            }
+
+            Shortcut {
+                sequences: ["Delete", "Backspace"]
+                enabled: root.editing && !root.picking && root.editSelected >= 0
+                onActivated: root.deleteSelectedOp()
+            }
+
+            Shortcut {
+                sequence: StandardKey.Undo
+                enabled: root.editing && !root.picking
+                onActivated: root.undoEdit()
+            }
+
+            Shortcut {
+                sequences: ["ctrl + shift + Z", "ctrl + Y"]
+                enabled: root.editing && !root.picking
+                onActivated: root.redoEdit()
+            }
+
+            Shortcut {
+                sequences: ["Return", "Enter"]
+                enabled: root.editing && !root.picking
+                onActivated: root.finishEdit()
+            }
+
             Shortcut {
                 sequence: "shift + R"
                 enabled: !root.capturing && !root.picking && root.shown("ratio")
@@ -1985,7 +2185,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 
             Shortcut {
                 sequence: "r"
-                enabled: !root.capturing && !root.picking
+                enabled: !root.capturing && !root.picking && !root.editing
                 onActivated: root.mode = "region"
             }
 
@@ -2015,7 +2215,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 
             Shortcut {
                 sequence: "a"
-                enabled: !root.capturing && !root.picking && root.shown("all")
+                enabled: !root.capturing && !root.picking && !root.editing && root.shown("all")
                 onActivated: root.captureAllCombined()
             }
 
@@ -2111,9 +2311,12 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
             RegionSelector {
                 id: regionSelector
 
-                visible: root.mode === "region" && overlay.isReady && !root.capturing
+                // Also while editing: it draws the edited area, and a drag
+                // outside the area (passed down by EditLayer) picks a new one
+                visible: (root.mode === "region" || root.editing) && overlay.isReady && !root.capturing
                 // The picker is up on one monitor: no new selection on the others
                 enabled: !root.picking
+                showGuides: !root.editing
                 anchors.fill: parent
                 selection: regionSelection
                 // Lens/share send the capture away (and ocr replaces the clipboard):
@@ -2140,7 +2343,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
             WindowSelector {
                 id: windowSelector
 
-                visible: root.mode === "window" && !root.capturing
+                visible: root.mode === "window" && !root.capturing && !root.editing
                 // The picker is up on one monitor: no new selection on the others
                 enabled: !root.picking
                 anchors.fill: parent
@@ -2158,6 +2361,40 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 onRegionSelected: (x, y, width, height) => {
                     root.saveScreenshot(x, y, width, height, overlay.modelData.name);
                 }
+            }
+
+            // Under the bar and its pills (z 1 and 2), which stay usable
+            EditLayer {
+                anchors.fill: parent
+                visible: root.editing && overlay.isReady && !root.capturing
+                enabled: !root.picking
+                area: root.editArea
+                ops: root.editOps
+                current: root.editCurrent
+                tool: root.editTool
+                selected: root.editSelected
+                canUndo: root.editPast.length > 0
+                canRedo: root.editFuture.length > 0
+                // Keep the toolbar clear of the bar and the pill row
+                bottomReserve: segmentedControl.visible ? segmentedControl.anchors.bottomMargin + segmentedControl.height + 56 : 0
+                strokeColor: overlay.themeRef.editColor
+                strokeWidth: overlay.themeRef.editWidth
+                offsetX: overlay.modelData.x
+                offsetY: overlay.modelData.y
+                theme: overlay.themeRef
+                onDrawing: (op) => root.editCurrent = op
+                onDrawn: (op) => {
+                    root.editCurrent = null;
+                    root.addEditOp(op);
+                }
+                onLeave: (keepBox) => root.leaveEdit(keepBox)
+                onToolPicked: (t) => root.editTool = t
+                onPicked: (i) => root.editSelected = i
+                onChangeStarted: root.pushEditHistory()
+                onOpChanged: (i, op) => root.setEditOp(i, op)
+                onUndo: root.undoEdit()
+                onRedo: root.redoEdit()
+                onDone: root.finishEdit()
             }
 
             ControlBar {
@@ -2247,7 +2484,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 tipTheme: overlay.themeRef
                 tipTitle: "Edit"
                 tipKey: "E"
-                tipText: "Each capture opens in " + (overlay.themeRef.annotationTool === "gradia" ? "gradia" : "satty") + " first. Copy or save there to keep it. Click to turn off."
+                tipText: root.inlineEdit ? "The picked area stays up to draw arrows and boxes on. Enter captures it. Click to turn off." : "Each capture opens in " + (overlay.themeRef.annotationTool === "gradia" ? "gradia" : "satty") + " first. Copy or save there to keep it. Click to turn off."
 
                 visible: overlay.isFocused && !root.capturing && !root.picking
                 active: root.editActive

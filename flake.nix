@@ -36,7 +36,7 @@
           upscayl-ncnn
         ];
 
-      # hqf-ocr, hqf-copy, hqf-upload and hqf-sync-theme (Cargo.toml, scripts/*.rs)
+      # hqf-ocr, hqf-copy, hqf-upload, hqf-edit and hqf-sync-theme (Cargo.toml, scripts/*.rs)
       tools =
         pkgs:
         pkgs.rustPlatform.buildRustPackage {
@@ -51,6 +51,7 @@
               ./scripts/clip.rs
               ./scripts/net.rs
               ./scripts/upload.rs
+              ./scripts/edit.rs
               ./scripts/sync_theme.rs
             ];
           };

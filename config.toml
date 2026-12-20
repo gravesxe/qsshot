@@ -25,9 +25,14 @@ freeze = true
 # the cursor blinks off briefly when qsshot opens. The Cursor pill (or P)
 # switches it for one screenshot, --cursor for one run.
 cursor = false
-# Tool to use for the "edit" screenshot action (e.g., "satty" or "gradia")
-# Edit + Temp together always uses satty (see README)
-annotationTool = "satty"
+# Tool for the Edit action:
+#   "builtin": the picked area stays up and you draw arrows and boxes on it,
+#              then press Enter to capture (settings in [edit])
+#   "satty":   each capture opens in satty
+#   "gradia":  the saved file opens in gradia (only when Edit is the sole
+#              action; otherwise satty is used)
+# With "builtin", All separate (shift + A) still opens satty.
+annotationTool = "builtin"
 
 [gui]
 # Remove items you don't use from the overlay. Their keys go too; command-line
@@ -231,6 +236,13 @@ sizeGradientSpeed = 1
 # Colour of the size numbers (with the gradient: the colour between the
 # accent bands).
 sizeColor = "#ffffff"
+
+[edit]
+# Colour of arrows and boxes in the built-in editor: "#RRGGBB" or
+# "#RRGGBBAA" (alpha last)
+color = "#ff3b30"
+# Line width in pixels (at the screen's size; scaled with the image)
+width = 4
 
 [upscale]
 # Make small screenshots bigger and sharper with Upscayl's AI upscaler

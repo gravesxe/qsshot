@@ -71,6 +71,8 @@ Item {
     property bool requireDrag: false
     // Smallest dragged region in pixels ([region] minSize)
     property int minSize: 20
+    // false: no crosshair (the built-in editor is drawing on the box)
+    property bool showGuides: true
 
     // Local coordinates on this monitor (full-monitor fallback, or a drag
     // that stayed inside this monitor).
@@ -105,7 +107,7 @@ Item {
 
         Shape {
             anchors.fill: parent
-            visible: !root.dragging
+            visible: !root.dragging && root.showGuides
 
             ShapePath {
                 strokeWidth: 1

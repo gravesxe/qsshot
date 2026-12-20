@@ -62,7 +62,11 @@ Scope {
     readonly property bool freeze: String(_get("freeze", true)) !== "false"
     // Mouse cursor in the screenshot (hidden by default; see hqf_cursor_hide)
     readonly property bool cursor: String(_get("cursor", false)) === "true"
-    readonly property string annotationTool: _get("annotationTool", "satty")
+    // "builtin" (draw on the overlay), "satty" or "gradia"
+    readonly property string annotationTool: _get("annotationTool", "builtin")
+    // [edit] section: the built-in editor's shapes
+    readonly property color editColor: _get("editColor", "#ff3b30")
+    readonly property real editWidth: Math.max(1, Number(_get("editWidth", 4)) || 4)
     // [ocr] section; see config.toml. Empty = hqf-ocr default.
     readonly property string ocrProvider: source.ocrProvider || ""
     readonly property string ocrEndpoint: source.ocrEndpoint || ""

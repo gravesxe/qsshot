@@ -102,6 +102,23 @@ QtObject {
         sel.targetY = y < sel.startY ? sel.startY - f[1] : sel.startY;
     }
 
+    // Show a finished box at once (the built-in editor's area)
+    function show(x, y, w, h) {
+        sel.animateSelection = false;
+        sel.targetX = x;
+        sel.targetY = y;
+        sel.targetWidth = w;
+        sel.targetHeight = h;
+        sel.selectionX = x;
+        sel.selectionY = y;
+        sel.selectionWidth = w;
+        sel.selectionHeight = h;
+        sel.selecting = false;
+        sel.dragged = false;
+        sel.canceled = false;
+        sel.animateSelection = true;
+    }
+
     function clear(originX, originY) {
         sel.animateSelection = false;
         sel.targetX = originX;

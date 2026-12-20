@@ -3,7 +3,7 @@ name = "qsshot-tools"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Helper programs for qsshot: OCR, clipboard, upload and Noctalia theme sync"
+description = "Helper programs for qsshot: OCR, clipboard, upload, annotations and Noctalia theme sync"
 publish = false
 
 # Sources live next to the QML in scripts/ so the repo layout stays flat.
@@ -20,6 +20,10 @@ name = "hqf-upload"
 path = "scripts/upload.rs"
 
 [[bin]]
+name = "hqf-edit"
+path = "scripts/edit.rs"
+
+[[bin]]
 name = "hqf-sync-theme"
 path = "scripts/sync_theme.rs"
 
@@ -28,6 +32,7 @@ base64 = "0.22"
 libc = "0.2.191"
 regex = "1"
 serde_json = "1"
+tiny-skia = "0.11"
 ureq = "2"
 wl-clipboard-rs = "0.9.5"
 

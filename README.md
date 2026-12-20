@@ -20,7 +20,8 @@ a fully-featured Quickshell screenshot tool for Hyprland. you'll never need anot
 - upscale (off by default) makes small screenshots bigger and sharper with Upscayl's AI upscaler, before anything else uses them.
 - edit, Temp, Share, Upload, Lens, OCR and Translate can all be on at once.
 - hover tips show a name and key after 1 second over icon buttons, then a description after 2 seconds.
-- region and window capture, satty or gradia for editing, and KDE Connect sharing from the original project still work.
+- edit draws arrows and boxes on the picked area before it is captured, with undo and redo. satty or gradia still work instead.
+- region and window capture and KDE Connect sharing from the original project still work.
 
 ## Shortcuts
 
@@ -30,7 +31,7 @@ a fully-featured Quickshell screenshot tool for Hyprland. you'll never need anot
 - `s`: full screen (one monitor)
 - `a`: all monitors, combined into one image
 - `shift + a`: all monitors, one image per monitor
-- `e`: toggle Edit
+- `e`: toggle Edit (while drawing: `v` select, `a` arrow, `r` box, `delete`, `ctrl + z` undo, `enter` capture; see [Edit](#edit))
 - `t`: toggle Temp
 - `k`: toggle KDE Share
 - `u`: toggle Upload
@@ -56,7 +57,7 @@ Every capture goes through the same steps:
 
 1. **Capture** into a private temp directory (`mktemp -d` under `$XDG_RUNTIME_DIR`, or `/tmp` if that is unset). It is deleted on exit.
 2. **Upscale** (optional) with upscayl-bin, if the image is small or Upscale is set to always (see [Upscale](#upscale)). Every later step gets the bigger image.
-3. **Edit** (optional) in satty. Copy or press Enter to keep the result, or `ctrl + S` to save. Closing satty without either drops that image.
+3. **Edit** (optional): the shapes you drew on the area are drawn into the image (see [Edit](#edit)). With `annotationTool = "satty"` the image opens in satty instead: copy or press Enter to keep the result, or `ctrl + S` to save. Closing satty without either drops that image.
 4. **Clipboard:** with OCR on and Clipboard on Text, this step is skipped and OCR copies its text later. Otherwise the image is copied in the chosen file type, together with a PNG and the file itself, so it pastes in any app (see [Pasting in any app](#pasting-in-any-app)). In path mode this step comes after Save, and the file's path is copied as text instead. With None it is skipped (see [Clipboard: image, path, text or none](#clipboard-image-path-text-or-none)). With Upload on it gets the link instead, after the upload.
 5. **Save** to `~/Pictures/Screenshots` in the chosen file type (JPG by default, see [File type](#file-type)), unless Temp is on. Before that the file is shrunk losslessly and its metadata stripped (see [Metadata and lossless shrinking](#metadata-and-lossless-shrinking)).
 6. **Share** to your phone over KDE Connect. If no device answers, the notification says so.
@@ -70,9 +71,31 @@ In region mode the box grows from where you press, and shows (with its size) onc
 
 A dragged region smaller than `[region] minSize` (20 pixels) is dropped too (see [Minimum size](#minimum-size)).
 
-`shift + a` captures all monitors at the same instant, then opens each one in the editor in turn. Clipboard, Lens and OCR use the focused monitor's image. Share and Upload send every monitor's image.
+`shift + a` captures all monitors at the same instant, then opens each one in satty in turn (with Edit on). Clipboard, Lens and OCR use the focused monitor's image. Share and Upload send every monitor's image.
 
 gradia is used only for Edit on its own (or with `shift + a`). It starts detached, so the app can't wait for its result. If Temp, Share, Upload, Lens or OCR is also on, Edit uses satty.
+
+### Edit
+
+With Edit on, the area you pick stays on screen instead of being captured. This works for a region, a window, `s` (the monitor) and `a` (all monitors).
+
+- Drag inside the area to draw. **Arrow** (`a`) and **Box** (`r` or `b`) are on the toolbar under the area.
+- **Select** (`v`): drag a shape to move it, or drag one of its handles to resize it (an arrow's ends, a box's corners and sides). `delete` removes the picked shape. A shape is picked by its line, so you can reach shapes inside a box. Shapes stay separate until the capture.
+- `ctrl + z` undoes the last change (a new shape, a move, a resize, a delete), `ctrl + shift + z` (or `ctrl + y`) redoes it.
+- `enter` (or **Done**) captures the area. Every other step then runs as usual.
+- Drag outside the area to pick a new one. The shapes go with the old area.
+- `esc` first lets go of the picked shape, then drops the area (a right click drops it too). One more `esc` quits.
+- The bar stays up while you draw, so you can still change options (file type, clipboard, Upload, ...). Editor keys win over the overlay's keys while you draw: `a` and `r` pick editor tools, so click the bar for All or Region. Picking another mode on the bar (Window, ...) or turning Edit off drops the area. `s` starts again on the whole monitor.
+
+The shapes are drawn into the image by the `hqf-edit` helper after the capture and after Upscale, at the image's own size, so they stay sharp. Colour and line width are in `[edit]`:
+
+```toml
+[edit]
+color = "#ff3b30"   # "#RRGGBB" or "#RRGGBBAA"
+width = 4           # pixels, at the screen's size
+```
+
+`shift + a` (one image per monitor) still opens satty. Set `annotationTool = "satty"` (or `"gradia"`) to use them for everything, as before.
 
 ### Privacy
 
@@ -91,7 +114,7 @@ Temp keeps nothing in `~/Pictures`. Upload, Lens and OCR still work with Temp; t
 3. `imagemagick`
 4. `wl-clipboard`
 5. `libnotify`
-6. `satty` or `gradia` (optional, for Edit)
+6. The `hqf-edit` helper (for Edit; built with the others), or `satty` or `gradia` if you set `annotationTool` to them
 7. `kdeconnect` (optional, for Share)
 8. `xdg-utils` (optional, for Lens)
 9. `oxipng` and `jpegtran` (from libjpeg-turbo) (optional, for smaller PNG and JPEG files)
@@ -191,7 +214,7 @@ programs.qsshot.settings = {
   outlineThickness = 2;
   bottomMargin = 60;
   animations = true;
-  annotationTool = "satty";
+  annotationTool = "builtin";
 
   bar = {
     background = "rgba(13, 17, 23, 0.75)";
@@ -232,7 +255,7 @@ The behaviour options, with every value the text options take. Each key is in `c
 programs.qsshot.settings = {
   freeze = true;                      # true or false
   cursor = false;                     # true or false
-  annotationTool = "satty";           # "satty" or "gradia"
+  annotationTool = "builtin";         # "builtin", "satty" or "gradia"
 
   # Hide overlay items you don't use. Region, Window, Edit and Temp stay.
   gui.hide = [ "share" "ocr" ];       # lens share upload ocr translate screen all
@@ -314,7 +337,7 @@ Mode (pick one):
 
 Actions (combine freely):
   -a, --action LIST    comma, + or space separated: edit, temp, share, upload, lens, ocr, translate
-  -e, --edit           open in satty (or gradia) first
+  -e, --edit           draw on the area before capture (or open in satty/gradia)
   -t, --temp           clipboard only, save nothing
   -s, --share          send to your phone over KDE Connect
   -u, --upload         upload to a temporary public host and copy the link
@@ -431,8 +454,8 @@ The shipped `config.toml` holds every default. Your file only needs the keys you
 ```toml
 # Turn animations on or off
 animations = true
-# Edit tool for the Edit action: "satty" or "gradia"
-annotationTool = "satty"
+# Edit tool for the Edit action: "builtin" (draw on the area), "satty" or "gradia"
+annotationTool = "builtin"
 # Freeze the screens while you pick (true), or keep them live (false)
 freeze = true
 # Show the mouse cursor in screenshots (true), or hide it (false)
