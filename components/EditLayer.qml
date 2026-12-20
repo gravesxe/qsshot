@@ -93,18 +93,25 @@ Item {
     property int smoothPasses: 2
     property bool straighten: true
     // The next marker's number: one more than the highest one there
-    // Pixel eraser strokes drawn after shape i (and the one being drawn):
-    // they rub out its pixels
+    // Pixel eraser strokes drawn after shape i: they rub out its pixels.
+    // Only the finished ones: the stroke being drawn is one shared mask
+    // (liveEraseMask), so a move never rebuilds every shape's mask.
+    // Only strokes whose box reaches the shape's: the rest can't touch it.
     function erasersAfter(i) {
         const out = [];
-        for (let k = i + 1; k < ops.length; k++) {
-            if (ops[k].t === "erase")
+        const e = i < ops.length ? extent(ops[i]) : null;
+        for (let k = i + 1; e && k < ops.length; k++) {
+            if (ops[k].t !== "erase")
+                continue;
+            // An arrow's head reaches past its line (up to 4 x width + 8)
+            const b = bounds(ops[k]), h = ops[k].s / 2 + 2 + (ops[i].t === "arrow" ? 4 * (ops[i].s || 0) + 8 : 0);
+            if (b.r + h >= e.l && b.l - h <= e.r && b.b + h >= e.t && b.t - h <= e.b)
                 out.push(ops[k]);
         }
-        if (current && current.t === "erase")
-            out.push(current);
         return out;
     }
+
+    readonly property bool liveErasing: current !== null && current.t === "erase"
 
     function eraseOp(pts) {
         return { t: "erase", p: pts.slice(), s: editor.eraserSize, shape: editor.style.eraserShape === "box" ? "box" : "circle" };
@@ -424,7 +431,7 @@ Item {
     function bounds(op) {
         if (op.t === "marker")
             return { l: op.x - op.d / 2, t: op.y - op.d / 2, r: op.x + op.d / 2, b: op.y + op.d / 2 };
-        if (op.t === "brush") {
+        if (op.t === "brush" || op.t === "erase") {
             const b = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
             for (let i = 0; i < op.p.length; i += 2) {
                 b.l = Math.min(b.l, op.p[i]);
@@ -1053,22 +1060,31 @@ Item {
 
                 required property var modelData
                 required property int index
-                readonly property var erasers: editor.erasersAfter(index)
+                readonly property bool isErase: modelData.t === "erase"
+                // An eraser stroke draws nothing: no shape, no mask
+                readonly property var erasers: isErase ? [] : editor.erasersAfter(index)
 
                 width: editor.aw
                 height: editor.ah
                 z: index
                 // The text being typed shows as its text field instead
                 visible: !(editor.typing && editor.typing.index === index) && modelData.t !== "erase"
-                layer.enabled: erasers.length > 0
+                layer.enabled: !isErase && (erasers.length > 0 || editor.liveErasing)
 
-                Annotation {
+                // Every slot is rebuilt when the list changes: an eraser
+                // stroke's stays light (no Annotation)
+                Loader {
                     anchors.fill: parent
-                    fontFamily: editor.textFont
-                    op: slot.modelData
-                    backdrop: editor.backdrop
-                    originX: editor.ax
-                    originY: editor.ay
+                    active: !slot.isErase
+
+                    sourceComponent: Annotation {
+                        fontFamily: editor.textFont
+                        op: slot.modelData
+                        backdrop: editor.backdrop
+                        originX: editor.ax
+                        originY: editor.ay
+                    }
+
                 }
 
                 // Drawn only into eraseMaskSource (an invisible mask item
@@ -1092,12 +1108,33 @@ Item {
 
                 layer.effect: ShaderEffect {
                     property var maskSource: eraseMaskSource
+                    property var liveSource: liveEraseSource
 
                     fragmentShader: Qt.resolvedUrl("../shaders/erase.frag.qsb")
                 }
 
             }
 
+        }
+
+        // The pixel eraser stroke being drawn, shared by every slot's
+        // effect (drawn only into liveEraseSource)
+        EraseMask {
+            id: liveEraseMask
+
+            width: editor.aw
+            height: editor.ah
+            live: editor.liveErasing ? editor.current : null
+        }
+
+        ShaderEffectSource {
+            id: liveEraseSource
+
+            width: 1
+            height: 1
+            visible: false
+            sourceItem: liveEraseMask
+            hideSource: true
         }
 
         Annotation {
@@ -1329,10 +1366,12 @@ Item {
             }
         }
 
-        function addPoint(x, y) {
+        // step: the least distance between kept points (the pixel eraser
+        // keeps fewer: its tip is wide)
+        function addPoint(x, y, step) {
             const n = pts.length;
             // Keep a point every 2 px: smooth enough, and a long stroke stays small
-            if (n >= 2 && Math.hypot(x - pts[n - 2], y - pts[n - 1]) < 2)
+            if (n >= 2 && Math.hypot(x - pts[n - 2], y - pts[n - 1]) < (step || 2))
                 return false;
             pts.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10);
             return true;
@@ -1513,7 +1552,7 @@ Item {
             } else if (action === "areaMove") {
                 editor.areaMoved("move", mouse.x + editor.offsetX, mouse.y + editor.offsetY);
             } else if (action === "pixelErase") {
-                if (addPoint(lx, ly))
+                if (addPoint(lx, ly, Math.max(2, editor.eraserSize / 6)))
                     editor.drawing(editor.eraseOp(pts));
             } else if (action === "draw" && editor.tool === "brush" && straight) {
                 editor.drawing(editor.straightOp(pts[0], pts[1], lx, ly));
@@ -2251,10 +2290,22 @@ Item {
     // Pixel eraser strokes, opaque, as the mask that rubs a shape out.
     // Same shapes as qss-edit: a round tip is a round-capped stroke, a
     // square one the hulls of the square at each step's ends (square_sweep).
+    // A stroke goes in pieces of `chunk` points, each its own Shape: one
+    // Shape of hundreds of overlapping squares is slow (Qt resolves every
+    // overlap, more for each point), and a long erratic drag stalled.
+    // `strokes`: finished strokes. `live`: the stroke being drawn (null =
+    // none): its full pieces are made once, only its tail is redrawn.
     component EraseMask: Item {
         id: mask
 
         property var strokes: []
+        property var live: null
+        readonly property int chunk: 24
+        readonly property var done: strokes.reduce((all, o) => all.concat(split(o)), [])
+        // The live stroke's finished pieces (made with createObject, so
+        // a new one never rebuilds the others) and its tail
+        property var liveObjects: []
+        property var liveTail: null
 
         function f(v) {
             return v.toFixed(2);
@@ -2297,32 +2348,95 @@ Item {
             return d;
         }
 
+        // Points a to b (not included) of stroke o, as a piece to draw
+        function piece(o, a, b) {
+            const square = o.shape === "box", p = o.p.slice(2 * a, 2 * b);
+            return { "d": square ? squareSweep(p, o.s / 2) : polyline(p), "square": square, "s": o.s };
+        }
+
+        // A whole stroke in pieces of `chunk` steps (each starts where the
+        // last one ended, so they join)
+        function split(o) {
+            const n = o.p.length / 2, out = [];
+            if (n <= chunk + 1)
+                return [piece(o, 0, n)];
+            for (let a = 0; a < n - 1; a += chunk)
+                out.push(piece(o, a, Math.min(n, a + chunk + 1)));
+            return out;
+        }
+
+        function dropLive() {
+            for (const o of liveObjects)
+                o.destroy();
+            liveObjects = [];
+            liveTail = null;
+        }
+
+        onLiveChanged: {
+            if (!live) {
+                dropLive();
+                return ;
+            }
+            const n = live.p.length / 2;
+            // Fewer points than the pieces made: a new stroke
+            if (liveObjects.length > 0 && liveObjects.length * chunk >= n)
+                dropLive();
+            const made = liveObjects.slice();
+            while ((made.length + 1) * chunk < n) {
+                const k = made.length;
+                made.push(pieceComponent.createObject(mask, { "piece": piece(live, k * chunk, (k + 1) * chunk + 1) }));
+            }
+            liveObjects = made;
+            liveTail = piece(live, made.length * chunk, n);
+        }
+        Component.onDestruction: dropLive()
+
         Repeater {
-            model: mask.strokes
+            model: mask.done
 
-            delegate: Shape {
-                id: eraseStroke
-
+            delegate: ErasePiece {
                 required property var modelData
-                readonly property bool square: modelData.shape === "box"
 
-                anchors.fill: parent
-                preferredRendererType: Shape.CurveRenderer
+                piece: modelData
+            }
 
-                ShapePath {
-                    strokeColor: eraseStroke.square ? "transparent" : "black"
-                    strokeWidth: eraseStroke.square ? 0 : eraseStroke.modelData.s
-                    capStyle: ShapePath.RoundCap
-                    joinStyle: ShapePath.RoundJoin
-                    fillColor: eraseStroke.square ? "black" : "transparent"
-                    fillRule: ShapePath.WindingFill
+        }
 
-                    PathSvg {
-                        path: eraseStroke.square ? mask.squareSweep(eraseStroke.modelData.p, eraseStroke.modelData.s / 2) : mask.polyline(eraseStroke.modelData.p)
-                    }
+        ErasePiece {
+            visible: mask.liveTail !== null
+            piece: mask.liveTail
+        }
 
-                }
+        Component {
+            id: pieceComponent
 
+            ErasePiece {
+            }
+
+        }
+
+    }
+
+    // One piece of an eraser stroke (see EraseMask), opaque black
+    component ErasePiece: Shape {
+        id: erasePiece
+
+        property var piece: null
+        readonly property bool square: piece !== null && piece.square
+
+        anchors.fill: parent
+        preferredRendererType: Shape.CurveRenderer
+
+        ShapePath {
+            strokeColor: erasePiece.piece && !erasePiece.square ? "black" : "transparent"
+            strokeWidth: erasePiece.piece && !erasePiece.square ? erasePiece.piece.s : 0
+            capStyle: ShapePath.RoundCap
+            joinStyle: ShapePath.RoundJoin
+            fillColor: erasePiece.square ? "black" : "transparent"
+            fillRule: ShapePath.WindingFill
+
+            PathSvg {
+                path: erasePiece.piece ? erasePiece.piece.d : ""
             }
 
         }
