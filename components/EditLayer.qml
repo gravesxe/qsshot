@@ -854,33 +854,51 @@ Item {
 
     }
 
-    // The picked shape: its box (dashed) and handles. Not cut to the area,
-    // so handles on its edge stay whole.
+    // The picked shape (Material You style): a tinted box with a rounded
+    // accent outline (a ring round a marker; a soft glow along an arrow or
+    // line) and filled accent handles with a white ring: dots at corners and
+    // ends, small pills along a box's sides. A handle grows under the
+    // pointer. Not cut to the area, so handles on its edge stay whole.
     Item {
+        id: selection
+
+        readonly property var op: editor.selectedOp
+        readonly property color accent: editor.theme ? editor.theme.accent : "#58a6ff"
+        readonly property var b: op && !editor.isSegment(op) ? editor.bounds(op) : null
+
         x: editor.ax
         y: editor.ay
-        visible: editor.selectedOp !== null && editor.tool === "select"
+        visible: op !== null && editor.tool === "select"
 
+        // Box (or ring round a marker)
+        Rectangle {
+            readonly property real pad: selection.op ? (selection.op.s || 0) / 2 + 9 : 0
+
+            visible: selection.b !== null
+            x: selection.b ? selection.b.l - pad : 0
+            y: selection.b ? selection.b.t - pad : 0
+            width: selection.b ? selection.b.r - selection.b.l + 2 * pad : 0
+            height: selection.b ? selection.b.b - selection.b.t + 2 * pad : 0
+            radius: selection.op && selection.op.t === "marker" ? width / 2 : Math.min(10, width / 2, height / 2)
+            color: Qt.rgba(selection.accent.r, selection.accent.g, selection.accent.b, 0.1)
+            border.color: selection.accent
+            border.width: 1.5
+            antialiasing: true
+        }
+
+        // Glow along an arrow or a line
         Shape {
-            id: selBox
-
-            readonly property var b: editor.selectedOp && !editor.isSegment(editor.selectedOp) ? editor.bounds(editor.selectedOp) : null
-            visible: b !== null
+            visible: selection.op !== null && editor.isSegment(selection.op)
             preferredRendererType: Shape.CurveRenderer
 
             ShapePath {
-                strokeColor: editor.theme ? editor.theme.accent : "white"
-                strokeWidth: 1
-                strokeStyle: ShapePath.DashLine
-                dashPattern: [4, 4]
+                strokeColor: Qt.rgba(selection.accent.r, selection.accent.g, selection.accent.b, 0.3)
+                strokeWidth: selection.op ? (selection.op.s || 0) + 12 : 0
                 fillColor: "transparent"
+                capStyle: ShapePath.RoundCap
 
-                PathRectangle {
-                    readonly property real pad: editor.selectedOp ? (editor.selectedOp.s || 0) / 2 + 3 : 0
-                    x: selBox.b ? selBox.b.l - pad : 0
-                    y: selBox.b ? selBox.b.t - pad : 0
-                    width: selBox.b ? selBox.b.r - selBox.b.l + 2 * pad : 0
-                    height: selBox.b ? selBox.b.b - selBox.b.t + 2 * pad : 0
+                PathPolyline {
+                    path: selection.op && editor.isSegment(selection.op) ? [Qt.point(selection.op.x1, selection.op.y1), Qt.point(selection.op.x2, selection.op.y2)] : []
                 }
 
             }
@@ -888,19 +906,53 @@ Item {
         }
 
         Repeater {
-            model: editor.handles(editor.selectedOp)
+            model: editor.handles(selection.op)
 
-            delegate: Rectangle {
+            delegate: Item {
+                id: handle
+
                 required property var modelData
+                // Side handles lie along their edge
+                readonly property bool across: modelData.id === "l" || modelData.id === "r"
+                readonly property bool along: modelData.id === "t" || modelData.id === "b"
+                readonly property bool hot: input.hoverHandle === modelData.id || (input.action === "resize" && input.handle === modelData.id)
 
                 x: modelData.x - width / 2
                 y: modelData.y - height / 2
-                width: 10
-                height: 10
-                radius: 2
-                color: "white"
-                border.color: editor.theme ? editor.theme.accent : "black"
-                border.width: 2
+                width: along ? 20 : across ? 8 : 14
+                height: across ? 20 : along ? 8 : 14
+                scale: hot ? 1.3 : 1
+
+                // Soft shadow under the handle
+                Rectangle {
+                    x: -1
+                    y: 0
+                    width: parent.width + 2
+                    height: parent.height + 2
+                    radius: height < width ? height / 2 : width / 2
+                    color: Qt.rgba(0, 0, 0, 0.35)
+                    antialiasing: true
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Math.min(width, height) / 2
+                    color: selection.accent
+                    border.color: "white"
+                    border.width: 2
+                    antialiasing: true
+                }
+
+                Behavior on scale {
+                    enabled: editor.theme ? editor.theme.animations : true
+
+                    NumberAnimation {
+                        duration: 120
+                        easing.type: Easing.OutCubic
+                    }
+
+                }
+
             }
 
         }
@@ -922,6 +974,8 @@ Item {
         property bool changed: false
         // Brush: the stroke's points so far, flattened [x, y, ...]
         property var pts: []
+        // The picked shape's handle under the pointer ("" = none), so it can grow
+        readonly property string hoverHandle: editor.tool === "select" && containsMouse && action === "" ? editor.hitHandle(editor.selectedOp, mouseX - editor.ax, mouseY - editor.ay) : ""
         // Brush: snapped to a straight line (held still at the end)
         property bool straight: false
         // Where the pointer last stopped, for the hold timer
