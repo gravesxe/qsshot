@@ -79,6 +79,10 @@ Item {
     // toolbar step aside, the new box shows)
     property real minSize: 20
     property bool reselecting: false
+    // Several picked shapes (Select), and the selection box being dragged
+    // (area coordinates, null when none)
+    property var group: []
+    property var band: null
     // A drag outside the area can pick a new one (region mode, not window)
     property bool canReselect: true
     // Brush: smoothing passes (0 = off), and holding still at the end of a
@@ -108,6 +112,9 @@ Item {
     signal drawing(var op)
     signal drawn(var op)
     signal leave(bool keepBox)
+    // Select: shapes caught by a selection box, or Shift+click on shape i
+    signal groupPicked(var indices)
+    signal shapeToggled(int index)
     // A drag outside the area (global x, y): "begin" once it is past
     // minSize both ways, then "move", "end" (or "cancel"); shell.qml turns it
     // into a new area. A plain click outside does nothing.
@@ -135,17 +142,18 @@ Item {
 
     // Which shape the option pills are for: the tool's, or with Select the
     // picked shape's ("" = none)
-    readonly property string optsType: typing ? "text" : tool === "select" ? (selectedOp ? selectedOp.t : "") : (["arrow", "line", "rect", "brush", "text", "marker", "highlight", "ellipse"].indexOf(tool) !== -1 ? tool : "")
+    readonly property string optsType: typing ? "text" : tool === "select" ? (group.length > 0 ? "group" : selectedOp ? selectedOp.t : "") : (["arrow", "line", "rect", "brush", "text", "marker", "highlight", "ellipse"].indexOf(tool) !== -1 ? tool : "")
     // The options the pills show: the picked shape's, else the tool's
     readonly property var shownStyle: {
         if (typing)
             return Object.assign({}, style, { "colour": typing.c, "textFill": typing.bc !== "" });
-        const op = tool === "select" ? selectedOp : null;
+        // A group shows its first shape's colour
+        const op = tool === "select" ? (group.length > 0 ? ops[group[0]] || null : selectedOp) : null;
         if (!op)
             return style;
         return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline", "textFill": !!op.bc, "circleFill": op.f === "fill" };
     }
-    readonly property bool colourShown: optsType === "arrow" || optsType === "line" || optsType === "brush" || optsType === "text" || optsType === "marker" || optsType === "highlight" || optsType === "ellipse" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
+    readonly property bool colourShown: optsType === "arrow" || optsType === "line" || optsType === "brush" || optsType === "text" || optsType === "marker" || optsType === "highlight" || optsType === "ellipse" || optsType === "group" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
     onColourShownChanged: {
         if (!colourShown && colourOpen)
             colourToggled(false);
@@ -358,6 +366,49 @@ Item {
             return b;
         }
         return { l: Math.min(op.x, op.x + op.w), t: Math.min(op.y, op.y + op.h), r: Math.max(op.x, op.x + op.w), b: Math.max(op.y, op.y + op.h) };
+    }
+
+    // The box a shape takes up, line width included (arrows and lines too)
+    function extent(op) {
+        const w = (op.s || 0) / 2;
+        if (isSegment(op))
+            return { l: Math.min(op.x1, op.x2) - w, t: Math.min(op.y1, op.y2) - w, r: Math.max(op.x1, op.x2) + w, b: Math.max(op.y1, op.y2) + w };
+        const b = bounds(op);
+        return { l: b.l - w, t: b.t - w, r: b.r + w, b: b.b + w };
+    }
+
+    // Does the segment cross the box r (or lie in it)? Liang-Barsky clipping.
+    function segmentInBox(x1, y1, x2, y2, r) {
+        const dx = x2 - x1, dy = y2 - y1;
+        let t0 = 0, t1 = 1;
+        const p = [-dx, dx, -dy, dy], q = [x1 - r.l, r.r - x1, y1 - r.t, r.b - y1];
+        for (let i = 0; i < 4; i++) {
+            if (p[i] === 0) {
+                if (q[i] < 0)
+                    return false;
+            } else {
+                const t = q[i] / p[i];
+                if (p[i] < 0)
+                    t0 = Math.max(t0, t);
+                else
+                    t1 = Math.min(t1, t);
+            }
+        }
+        return t0 <= t1;
+    }
+
+    // Shapes a selection box touches (a segment by its line, not its box)
+    function inBand(r) {
+        const out = [];
+        for (let i = 0; i < ops.length; i++) {
+            const op = ops[i], e = extent(op);
+            if (e.r < r.l || e.l > r.r || e.b < r.t || e.t > r.b)
+                continue;
+            if (isSegment(op) && !segmentInBox(op.x1, op.y1, op.x2, op.y2, r))
+                continue;
+            out.push(i);
+        }
+        return out;
     }
 
     // Topmost shape whose line is within 7 px of (x, y), -1 if none.
@@ -1012,6 +1063,52 @@ Item {
 
     }
 
+    // Several picked shapes: each its tinted outline (no handles; drag one
+    // to move them all), and the selection box while it is dragged
+    Item {
+        x: editor.ax
+        y: editor.ay
+        visible: editor.tool === "select" && !editor.reselecting
+
+        Repeater {
+            model: editor.group
+
+            delegate: Rectangle {
+                required property var modelData
+                readonly property var op: editor.ops[modelData] || null
+                readonly property var e: op ? editor.extent(op) : null
+                readonly property color accent: editor.theme ? editor.theme.accent : "#58a6ff"
+
+                visible: e !== null
+                x: e ? e.l - 6 : 0
+                y: e ? e.t - 6 : 0
+                width: e ? e.r - e.l + 12 : 0
+                height: e ? e.b - e.t + 12 : 0
+                radius: op && op.t === "marker" ? width / 2 : Math.min(8, width / 2, height / 2)
+                color: Qt.rgba(accent.r, accent.g, accent.b, 0.1)
+                border.color: accent
+                border.width: 1.5
+                antialiasing: true
+            }
+
+        }
+
+        Rectangle {
+            readonly property color accent: editor.theme ? editor.theme.accent : "#58a6ff"
+
+            visible: editor.band !== null
+            x: editor.band ? editor.band.l : 0
+            y: editor.band ? editor.band.t : 0
+            width: editor.band ? editor.band.r - editor.band.l : 0
+            height: editor.band ? editor.band.b - editor.band.t : 0
+            radius: 4
+            color: Qt.rgba(accent.r, accent.g, accent.b, 0.15)
+            border.color: accent
+            border.width: 1
+        }
+
+    }
+
     MouseArea {
         id: input
 
@@ -1103,7 +1200,7 @@ Item {
                 return ins ? Qt.PointingHandCursor : outside;
             if (editor.tool !== "select")
                 return ins ? Qt.CrossCursor : outside;
-            if (action === "move")
+            if (action === "move" || action === "groupMove")
                 return Qt.ClosedHandCursor;
             if (action === "resize")
                 return editor.handleCursor(handle);
@@ -1158,11 +1255,25 @@ Item {
                 }
                 if (inside(mouse.x, mouse.y)) {
                     const i = editor.hitShape(lx, ly);
+                    if (i >= 0 && (mouse.modifiers & Qt.ShiftModifier)) {
+                        // Shift+click: in or out of the picked shapes
+                        editor.shapeToggled(i);
+                        return ;
+                    }
+                    if (i >= 0 && editor.group.indexOf(i) !== -1) {
+                        // Drag one of the picked shapes: they all move
+                        action = "groupMove";
+                        orig = editor.group.map((k) => editor.ops[k]);
+                        return ;
+                    }
                     editor.picked(i);
                     if (i >= 0) {
                         action = "move";
                         index = i;
                         orig = editor.ops[i];
+                    } else {
+                        // Empty spot: drag a selection box
+                        action = "band";
                     }
                     return ;
                 }
@@ -1216,6 +1327,18 @@ Item {
                     editor.drawing(editor.brushOp(pts));
             } else if (action === "draw") {
                 editor.drawing(editor.makeOp(sx, sy, lx, ly));
+            } else if (action === "band") {
+                editor.band = { l: Math.min(sx, lx), t: Math.min(sy, ly), r: Math.max(sx, lx), b: Math.max(sy, ly) };
+            } else if (action === "groupMove") {
+                const dx = lx - sx, dy = ly - sy;
+                if (!changed && (dx !== 0 || dy !== 0)) {
+                    changed = true;
+                    editor.changeStarted();
+                }
+                if (changed) {
+                    for (let k = 0; k < orig.length; k++)
+                        editor.opChanged(editor.group[k], editor.moved(orig[k], dx, dy));
+                }
             } else if (action === "move" || action === "resize") {
                 const dx = lx - sx, dy = ly - sy;
                 if (!changed && (dx !== 0 || dy !== 0)) {
@@ -1231,6 +1354,14 @@ Item {
             editor.shiftHeld = (mouse.modifiers & Qt.ShiftModifier) !== 0;
             const was = action;
             action = "";
+            if (was === "band") {
+                const r = editor.band;
+                editor.band = null;
+                // A real box picks what it touches; a click on nothing picks nothing
+                if (r && (r.r - r.l >= 3 || r.b - r.t >= 3))
+                    editor.groupPicked(editor.inBand(r));
+                return ;
+            }
             if (was === "outside") {
                 if (editor.reselecting)
                     editor.reselect("end", mouse.x + editor.offsetX, mouse.y + editor.offsetY);
@@ -1261,6 +1392,7 @@ Item {
                 editor.drawn(op);
         }
         onCanceled: {
+            editor.band = null;
             if (action === "outside" && editor.reselecting)
                 editor.reselect("cancel", 0, 0);
             holdTimer.stop();

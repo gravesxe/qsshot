@@ -71,6 +71,9 @@ Scope {
     property var editFuture: []
     // Shape picked with the Select tool (index in editOps), -1 = none
     property int editSelected: -1
+    // Several shapes picked with Select (indices into editOps, two or more;
+    // editSelected is -1 then): moved, recoloured and deleted together
+    property var editGroup: []
     // The shape being drawn (shown on every monitor the area covers)
     property var editCurrent: null
     // Starts as [edit] tool (theme.editTool); picking one keeps it for
@@ -79,6 +82,7 @@ Scope {
     onEditToolChanged: {
         commitTyping();
         editSelected = -1;
+        editGroup = [];
     }
     // Text being typed (Text tool): {index (-1 = new), x, y (box top-left,
     // area coordinates), text, c (colour), bc (background colour or "")}.
@@ -915,6 +919,7 @@ Scope {
         root.editPast = [];
         root.editFuture = [];
         root.editSelected = -1;
+        root.editGroup = [];
         root.editCurrent = null;
         regionSelection.show(g.x, g.y, width, height);
         root.editing = true;
@@ -931,6 +936,7 @@ Scope {
         root.editPast = [];
         root.editFuture = [];
         root.editSelected = -1;
+        root.editGroup = [];
         root.editCurrent = null;
         if (!keepBox && root.editArea)
             regionSelection.clear(root.editArea.x, root.editArea.y);
@@ -1000,11 +1006,13 @@ Scope {
 
     function deleteSelectedOp() {
         const i = root.editSelected;
-        if (i < 0 || i >= root.editOps.length)
+        const gone = root.editGroup.length > 0 ? root.editGroup : [i];
+        if (gone.length === 1 && (i < 0 || i >= root.editOps.length))
             return ;
         pushEditHistory();
-        root.editOps = root.editOps.filter((_, k) => k !== i);
+        root.editOps = root.editOps.filter((_, k) => gone.indexOf(k) === -1);
         root.editSelected = -1;
+        root.editGroup = [];
     }
 
     function undoEdit() {
@@ -1014,6 +1022,7 @@ Scope {
         root.editOps = root.editPast[root.editPast.length - 1];
         root.editPast = root.editPast.slice(0, -1);
         root.editSelected = -1;
+        root.editGroup = [];
     }
 
     function redoEdit() {
@@ -1023,6 +1032,7 @@ Scope {
         root.editOps = root.editFuture[root.editFuture.length - 1];
         root.editFuture = root.editFuture.slice(0, -1);
         root.editSelected = -1;
+        root.editGroup = [];
     }
 
     // "#rrggbbaa" (QML would read 8 hex digits as #aarrggbb)
@@ -1050,10 +1060,34 @@ Scope {
             root.editTyping = t;
             return ;
         }
-        const i = root.editSelected;
-        if (root.editTool !== "select" || i < 0 || i >= root.editOps.length)
+        if (root.editTool !== "select")
             return ;
-        const op = Object.assign({}, root.editOps[i]);
+        // A group takes a colour (each shape its own way)
+        if (root.editGroup.length > 0) {
+            if (key !== "colour")
+                return ;
+            if (newStep)
+                pushEditHistory();
+            const ops = root.editOps.slice();
+            for (const k of root.editGroup)
+                ops[k] = styledOp(ops[k], key, value) || ops[k];
+            root.editOps = ops;
+            return ;
+        }
+        const i = root.editSelected;
+        if (i < 0 || i >= root.editOps.length)
+            return ;
+        const op = styledOp(root.editOps[i], key, value);
+        if (!op)
+            return ;
+        if (newStep)
+            pushEditHistory();
+        setEditOp(i, op);
+    }
+
+    // A copy of op with style `key` set to value, null if it doesn't apply
+    function styledOp(src, key, value) {
+        const op = Object.assign({}, src);
         if (key === "colour")
             // A highlight keeps its opacity
             op.c = op.t === "highlight" ? value.substr(0, 7) + op.c.substr(7) : value;
@@ -1072,15 +1106,31 @@ Scope {
         else if (op.t === "text" && key === "textFill")
             Object.assign(op, value ? { "bc": textBackground(op.c), "r": theme.editRadius } : { "bc": undefined, "r": undefined });
         else
-            return ;
+            return null;
         if (key === "colour" && op.t === "text" && op.bc)
             op.bc = textBackground(op.c);
         // A marker's number stays black or white, whichever stands out
         if (key === "colour" && op.t === "marker")
             op.tc = textBackground(op.c) === "#000000a0" ? "#000000ff" : "#ffffffff";
-        if (newStep)
-            pushEditHistory();
-        setEditOp(i, op);
+        return op;
+    }
+
+    // Select's picks: one index = a single shape (handles, all pills), more
+    // = a group
+    function pickEditShapes(list) {
+        root.editSelected = list.length === 1 ? list[0] : -1;
+        root.editGroup = list.length > 1 ? list : [];
+    }
+
+    // Shift+click: shape i in or out of the picked shapes
+    function toggleEditShape(i) {
+        const cur = root.editGroup.length > 0 ? root.editGroup.slice() : (root.editSelected >= 0 ? [root.editSelected] : []);
+        const k = cur.indexOf(i);
+        if (k === -1)
+            cur.push(i);
+        else
+            cur.splice(k, 1);
+        pickEditShapes(cur);
     }
 
     // A box's style fields for hqf-edit: f and b, left out for an outline
@@ -1133,6 +1183,7 @@ Scope {
         }
         root.editTypingOp = null;
         root.editSelected = -1;
+        root.editGroup = [];
     }
 
     function typedText(text) {
@@ -2306,8 +2357,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                         root.commitTyping();
                     else if (root.editing && root.editColourOpen)
                         root.editColourOpen = false;
-                    else if (root.editing && root.editSelected >= 0)
-                        root.editSelected = -1;
+                    else if (root.editing && (root.editSelected >= 0 || root.editGroup.length > 0))
+                        root.pickEditShapes([]);
                     else if (root.editing)
                         root.leaveEdit(false);
                     else
@@ -2462,7 +2513,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 
             Shortcut {
                 sequences: ["Delete", "Backspace"]
-                enabled: root.editing && !root.picking && root.editSelected >= 0
+                enabled: root.editing && !root.picking && (root.editSelected >= 0 || root.editGroup.length > 0)
                 onActivated: root.deleteSelectedOp()
             }
 
@@ -2737,12 +2788,16 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 canReselect: root.mode === "region"
                 onReselect: (phase, x, y) => root.editReselect(phase, x, y, regionSelector)
                 onToolPicked: (t) => root.editTool = t
-                onPicked: (i) => root.editSelected = i
+                onPicked: (i) => root.pickEditShapes(i >= 0 ? [i] : [])
+                onGroupPicked: (list) => root.pickEditShapes(list)
+                onShapeToggled: (i) => root.toggleEditShape(i)
+                group: root.editGroup
                 onChangeStarted: root.pushEditHistory()
                 onOpChanged: (i, op) => root.setEditOp(i, op)
                 onErased: (i) => {
                     root.editOps = root.editOps.filter((_, k) => k !== i);
                     root.editSelected = -1;
+                    root.editGroup = [];
                 }
                 onUndo: root.undoEdit()
                 onRedo: root.redoEdit()
