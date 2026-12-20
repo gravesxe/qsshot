@@ -37,11 +37,11 @@ PanelWindow {
     // false: no still, the live screen shows through the dim overlay
     property bool freeze: true
     // Still files from shell.qml (grabbed before the overlay appeared): the
-    // monitor with the real cursor (stillWith) and without (stillClean), and
-    // a small box with the cursor (stillPatch, at patchRect in window
-    // coordinates). The clean one shows, with the patch on top (showPatch)
-    // or replaced by stillWith (showWith). All stay loaded so switching is
-    // instant.
+    // monitor at the key press with the real cursor (stillWith), a later one
+    // without it (stillClean), and a small box without the cursor
+    // (stillPatch, at patchRect in window coordinates). stillWith shows when
+    // showWith, with the patch on top when showPatch (cursor hidden);
+    // else stillClean. All stay loaded so switching is instant.
     property string stillWith: ""
     property string stillClean: ""
     property string stillPatch: ""

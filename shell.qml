@@ -383,19 +383,22 @@ Scope {
     property bool capturing: false
     property bool overlaysVisible: true
     // Stills for freeze, grabbed with grim before the overlay appears
-    // (stillCmd): c-<output>.ppm has the cursor as it really was (shape and
-    // spot), n-<output>.ppm has none, patch.ppm is the box around the
-    // cursor from the c- moment. The overlay shows n-; Show adds the patch
-    // if the content under the box is still (patchRect set), so Show and
-    // Hide differ only in the cursor. Over moving content (video) a box from
-    // an older frame would show as a square, so Show uses c- instead. The
-    // shot is cut from the same files: what you see is what is captured.
+    // (stillCmd): c-<output>.ppm is the screen at the key press (freeze
+    // first: the launcher grabs it before Quickshell starts) with the
+    // cursor as it really was, n-<output>.ppm is grabbed later with the
+    // cursor hidden, patch.ppm is the box round the cursor without it. The
+    // overlay shows c-; Hide covers the cursor with the patch if the
+    // content under the box is still (patchRect set), so Show and Hide
+    // differ only in the cursor. Over moving content (video) a box from a
+    // later frame would show as a square, so Hide then uses n- (the later
+    // frame). The shot is cut from the same files: what you see is what is
+    // captured.
     // Until they exist the overlays stay unmapped. stillDir "" after
     // stillsDone = the grab failed: the overlays fall back to a
     // ScreencopyView.
     property string stillDir: ""
     // [x, y, width, height] of patch.ppm in layout coordinates, or null
-    // (no box, or moving content: Show then uses the c- stills)
+    // (no box, or moving content: Hide then uses the n- stills)
     property var patchRect: null
     property bool stillsDone: false
     // The grab can take ~2 s over moving content: the watchdog (no still
@@ -815,12 +818,12 @@ Scope {
         const s = [root.ocrFn + root.translateFn + root.lensFn + root.uploadFn + root.cursorFns + root.pipelineFns + root.scratchDirCmd, `qss_focus=${focus}; qss_pics=${shellEscape(dir)}; qss_lens_hold=${root.lensActive && (root.copyText || root.copyPath || root.copyLink) ? 1 : ""}; qss_ocr_copy=${root.copyText ? 1 : ""}; qss_expiry=${shellEscape(root.uploadExpiry)}`,
             `qss_fmt=${shellEscape(root.saveFormat)}; qss_ext=${shellEscape(formatExt(root.saveFormat))}; qss_quality=${Math.max(0, Math.min(100, Math.round(theme.saveQuality || 0)))}; qss_strip=${root.stripMetadata ? 1 : ""}; qss_opt=${theme.saveOptimise ? 1 : ""}; qss_mime=${shellEscape(formatMime(root.saveFormat))}; qss_copy_bin=${shellEscape(root.copyLocalBin)}; qss_edit_bin=${shellEscape(root.editLocalBin)}`];
         // With freeze the shot is cut from the stills the overlay shows (the
-        // patch only when the cursor is shown). If grim has to capture the
+        // patch only when the cursor is hidden). If grim has to capture the
         // screen instead, the live cursor (the + of the overlay) is hidden
         // with freeze, and without it whenever the cursor is hidden.
         const useStills = theme.freeze && root.stillDir !== "";
-        const withPatch = useStills && root.showCursor && root.patchRect;
-        s.push(`qss_still=${useStills ? shellEscape(root.stillDir) : ""}; qss_still_pre=${root.showCursor && !root.patchRect ? "c" : "n"}; qss_mons=${shellEscape(root.monitorTable())}; qss_patch=${withPatch ? shellEscape(root.patchRect.join(" ")) : ""}; qss_cap_hide=${theme.freeze || !root.showCursor ? 1 : ""}`);
+        const withPatch = useStills && !root.showCursor && root.patchRect;
+        s.push(`qss_still=${useStills ? shellEscape(root.stillDir) : ""}; qss_still_pre=${root.showCursor || root.patchRect ? "c" : "n"}; qss_mons=${shellEscape(root.monitorTable())}; qss_patch=${withPatch ? shellEscape(root.patchRect.join(" ")) : ""}; qss_cap_hide=${theme.freeze || !root.showCursor ? 1 : ""}`);
         for (let i = 0; i < images.length; i++)
             s.push(`qss_capture ${i} ${images[i].grim}`);
         s.push("qss_cursor_show");
@@ -1692,9 +1695,10 @@ qss_capture() {
     if timeout 5 grim -l 1 "$@" "$qss_dir/$qss_i.png"; then qss_ncap=$((qss_ncap + 1)); else rm -f "$qss_dir/$qss_i.png"; return 1; fi
 }
 # qss_still_cap OUT (-g "X,Y WxH" | -o NAME): the area from the stills
-# ($qss_still/$qss_still_pre-NAME.ppm: n = clean, c = with the cursor;
-# monitors in $qss_mons: "NAME X Y W H" lines), plus the cursor patch
-# ($qss_patch "X Y W H", only on n) when the cursor is shown. Only for
+# ($qss_still/$qss_still_pre-NAME.ppm: c = at the key press, with the
+# cursor; n = later, clean; monitors in $qss_mons: "NAME X Y W H" lines),
+# plus the clean patch over the cursor ($qss_patch "X Y W H", only on c)
+# when the cursor is hidden. Only for
 # scale 1 monitors (still pixels = layout pixels); else it returns 1 and
 # grim captures the overlay as before. Area outside every monitor stays
 # transparent.
@@ -2145,7 +2149,7 @@ qss_linger() { if [ -n "$qss_shared_tmp" ]; then sleep 3; fi; }
             return;
         }
         const outs = Quickshell.screens.map((sc) => shellEscape(sc.name)).join(" ");
-        stillProcess.command = ["sh", "-c", root.cursorFns + `qss_mons=${shellEscape(monitorTable())}\n` + root.stillCmd(outs)];
+        stillProcess.command = ["sh", "-c", root.cursorFns + `qss_mons=${shellEscape(monitorTable())}\nearly=${shellEscape(Quickshell.env("QSS_EARLY") || "")}\n` + root.stillCmd(outs)];
         stillProcess.running = true;
     }
 
@@ -2154,22 +2158,35 @@ qss_linger() { if [ -n "$qss_shared_tmp" ]; then sleep 3; fi; }
         return Quickshell.screens.map((sc) => `${sc.name} ${sc.x} ${sc.y} ${sc.width} ${sc.height}`).join("\n");
     }
 
-    // Grabs every output and a box around the cursor (112x112, inside its
-    // monitor), hides the cursor, grabs the outputs again, puts the cursor
-    // back, prints "DIR [X Y W H]": the box only if the content under it
-    // stood still (two grabs of it 60 ms apart, after the clean ones, are
-    // the same). A detached cleaner deletes the stills once quickshell
-    // ($PPID) is gone.
+    // Grabs every output (c-, with the cursor), hides the cursor, grabs
+    // them again (n-), grabs a box around where the cursor was (112x112,
+    // inside its monitor) twice 60 ms apart, puts the cursor back, prints
+    // "DIR [X Y W H]": the box (patch.ppm, no cursor) only if both grabs of
+    // it are the same (still content). The c- stills usually come from the
+    // launcher, grabbed at the key press before Quickshell started ($early,
+    // QSS_EARLY: freeze first); else they are grabbed here. A detached
+    // cleaner deletes the stills once quickshell ($PPID) is gone.
     function stillCmd(outs) {
         return `
 r=\${XDG_RUNTIME_DIR:-/tmp}
 # Stills left by a run that was killed before its cleaner could start
 find "$r" -maxdepth 1 -name 'qsshot-still.*' -user "$(id -u)" -mmin +10 -exec rm -rf {} + 2>/dev/null
-d=$(mktemp -d "$r/qsshot-still.XXXXXX") || exit 1
+d=
+# The launcher's stills: our own folder, named as it names them
+case "\${early##*/}" in
+    qsshot-still.*) [ -d "$early" ] && [ ! -L "$early" ] && [ -O "$early" ] && [ "\${early%/*}" = "$r" ] && d=$early && : > "$d/claimed" || d= ;;
+esac
+if [ -n "$d" ]; then
+    # Its grab runs alongside Quickshell's start; it is usually done
+    i=0; while [ ! -e "$d/early" ] && [ $i -lt 250 ]; do sleep 0.02; i=$((i + 1)); done
+    for o in ${outs}; do [ -s "$d/c-$o.ppm" ] || { rm -rf "$d"; d=; break; }; done
+fi
+qss_early=; [ -z "$d" ] || qss_early=1
+[ -n "$d" ] || d=$(mktemp -d "$r/qsshot-still.XXXXXX") || exit 1
 qss_dir=$d; qss_keep=
 trap 'qss_cursor_show; [ -n "$qss_keep" ] || rm -rf "$d"' EXIT; trap 'exit 130' HUP INT TERM
 box=
-set -- $(hyprctl cursorpos 2>/dev/null | tr -d ,)
+if [ -n "$qss_early" ]; then set -- $(cat "$d/cursor" 2>/dev/null); else set -- $(hyprctl cursorpos 2>/dev/null | tr -d ,); fi
 if [ $# -eq 2 ]; then
     cx=$1; cy=$2
     while read -r n x y w h; do
@@ -2177,19 +2194,34 @@ if [ $# -eq 2 ]; then
         x1=$((cx - 40 > x ? cx - 40 : x)); y1=$((cy - 40 > y ? cy - 40 : y))
         x2=$((cx + 72 < x + w ? cx + 72 : x + w)); y2=$((cy + 72 < y + h ? cy + 72 : y + h))
         box="$x1,$y1 $((x2 - x1))x$((y2 - y1))"
+        # The same box in the monitor's own still
+        bmon=$n; bcrop="$((x2 - x1))x$((y2 - y1))+$((x1 - x))+$((y1 - y))"; bw=$((x2 - x1)); bh=$((y2 - y1))
     done <<EOF
 $qss_mons
 EOF
 fi
 qss_grab() { p=; for o in ${outs}; do timeout 5 grim -t ppm -o "$o" "$d/$1-$o.ppm" & p="$p $!"; done; wait $p; }
-bp=; [ -z "$box" ] || { timeout 2 grim -t ppm -g "$box" "$d/patch.ppm" & bp=$!; }
-qss_grab c; [ -z "$bp" ] || wait "$bp" || box=
+[ -n "$qss_early" ] || qss_grab c
 qss_cursor_hide
 qss_grab n
 if [ -n "$box" ]; then
-    timeout 2 grim -t ppm -g "$box" "$d/b1.ppm" && sleep 0.06 && timeout 2 grim -t ppm -g "$box" "$d/b2.ppm" \
-        && cmp -s "$d/b1.ppm" "$d/b2.ppm" || box=
-    rm -f "$d/b1.ppm" "$d/b2.ppm"
+    timeout 2 grim -t ppm -g "$box" "$d/patch.ppm" && sleep 0.06 && timeout 2 grim -t ppm -g "$box" "$d/b2.ppm" \
+        && cmp -s "$d/patch.ppm" "$d/b2.ppm" || box=
+    rm -f "$d/b2.ppm"
+fi
+# The patch covers the cursor seamlessly only if everything that differs
+# from the c- still (the cursor, a hover effect it ended) lies inside the
+# box: something reaching its edge (a highlighted row, a video) would show
+# a seam, so then Hide uses the n- stills instead. Needs ImageMagick.
+if [ -n "$box" ]; then
+    im=$(command -v magick || command -v convert) || box=
+    [ -z "$box" ] || set -- $("$im" "(" "$d/c-$bmon.ppm" -crop "$bcrop" +repage ")" "$d/patch.ppm" -compose difference -composite \
+        -colorspace gray -threshold 0 -format '%@' info: 2>/dev/null | tr 'x+' '  ')
+    # %@ is WxH+X+Y of the differing pixels (no difference: the whole box or 0x0)
+    if [ -n "$box" ] && ! { [ $# -eq 4 ] && { [ "$1" -lt "$bw" ] || [ "$2" -lt "$bh" ]; } \
+        && [ "$3" -ge 1 ] && [ "$4" -ge 1 ] && [ $(($3 + $1)) -le $((bw - 1)) ] && [ $(($4 + $2)) -le $((bh - 1)) ]; }; then
+        box=
+    fi
 fi
 qss_cursor_show
 for o in ${outs}; do [ -s "$d/c-$o.ppm" ] && [ -s "$d/n-$o.ppm" ] || exit 1; done
@@ -2425,9 +2457,10 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
             // The cursor patch, only on the monitor it belongs to
             stillPatch: root.stillDir && root.patchRect && root.patchRect[0] >= modelData.x && root.patchRect[0] < modelData.x + modelData.width && root.patchRect[1] >= modelData.y && root.patchRect[1] < modelData.y + modelData.height ? root.stillDir + "/patch.ppm" : ""
             patchRect: root.patchRect ? Qt.rect(root.patchRect[0] - modelData.x, root.patchRect[1] - modelData.y, root.patchRect[2], root.patchRect[3]) : Qt.rect(0, 0, 0, 0)
-            // Show: the patch if there is one, else the c- still
-            showWith: root.showCursor && !root.patchRect
-            showPatch: root.showCursor && !!root.patchRect
+            // The c- still (key press), with the patch over the cursor for
+            // Hide; Hide without a patch (moving content): the n- still
+            showWith: root.showCursor || !!root.patchRect
+            showPatch: !root.showCursor && !!root.patchRect
             useScreencopy: root.stillsDone && !root.stillDir
             // Hyprland's monitor data (positions) loads a moment after start
             extraReady: hyprMonitor !== null && hyprMonitor.lastIpcObject !== null && hyprMonitor.lastIpcObject.x !== undefined

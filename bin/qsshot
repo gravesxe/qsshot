@@ -361,6 +361,29 @@ while [ $# -gt 0 ]; do
 done
 [ $# -eq 0 ] || die "unexpected argument '$1'"
 
+# Freeze first: grab every monitor now, before Quickshell starts (which
+# takes a moment), so content that changes (a video) is frozen as it was
+# at the key press. The overlay takes these stills over (QSS_EARLY, see
+# stillCmd in shell.qml) and grabs the rest itself. They have the cursor
+# in them (Hyprland draws it into every capture); the overlay covers it.
+# Not claimed within a minute (no overlay, a second instance, freeze off):
+# the folder is deleted.
+early_grab() {
+    command -v grim >/dev/null 2>&1 && command -v hyprctl >/dev/null 2>&1 && command -v setsid >/dev/null 2>&1 || return 0
+    r=${XDG_RUNTIME_DIR:-}
+    [ -n "$r" ] && [ -d "$r" ] || return 0
+    outs=$(hyprctl monitors 2>/dev/null | sed -n 's/^Monitor \([^ ]*\) (ID .*/\1/p') || return 0
+    [ -n "$outs" ] || return 0
+    d=$(mktemp -d "$r/qsshot-still.XXXXXX" 2>/dev/null) || return 0
+    hyprctl cursorpos 2>/dev/null | tr -d , > "$d/cursor" || :
+    # Detached: Quickshell would keep the finished grab as a zombie
+    setsid -f sh -c 'd=$1; shift; for o; do timeout 5 grim -t ppm -o "$o" "$d/c-$o.ppm" & done; wait; : > "$d/early"' \
+        sh "$d" $outs </dev/null >/dev/null 2>&1 || { rm -rf "$d"; return 0; }
+    setsid -f sh -c 'sleep 60; [ -e "$1/claimed" ] || rm -rf "$1"' sh "$d" </dev/null >/dev/null 2>&1 || :
+    export QSS_EARLY="$d"
+}
+[ "$dry_run" -eq 1 ] || early_grab
+
 # Find the directory that holds shell.qml.
 find_shell_dir() {
     self=$(readlink -f -- "$0" 2>/dev/null || printf '%s' "$0")
