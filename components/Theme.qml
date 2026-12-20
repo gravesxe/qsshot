@@ -90,7 +90,7 @@ Scope {
     readonly property real regionSizeGradientSpeed: Number(_get("regionSizeGradientSpeed", 1)) > 0 ? Number(_get("regionSizeGradientSpeed", 1)) : 1
     // [region] sizeColor: colour of the size numbers
     readonly property color regionSizeColor: _get("regionSizeColor", "#ffffff")
-    readonly property int regionMinSize: Math.max(0, Math.round(Number(_get("regionMinSize", 10))) || 0)
+    readonly property int regionMinSize: Math.max(0, Math.round(Number(_get("regionMinSize", 20))) || 0)
     readonly property bool saveRandomName: String(_get("saveRandomName", false)) === "true"
     // [search] engines: list of engine ids (see searchEngineList in shell.qml),
     // or one string separated by commas. Normalised in shell.qml.

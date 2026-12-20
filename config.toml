@@ -216,7 +216,7 @@ ratio = "free"
 # Smallest region you can drag, in pixels (both width and height). A smaller
 # drag captures nothing, so a shaky click can't make a tiny screenshot. A click
 # without a drag does nothing unless clickCapture is on. 0 turns the limit off.
-minSize = 10
+minSize = 20
 # true: a click without a drag captures the whole monitor (or the biggest box
 # of the ratio, centred). false: a click does nothing. Even when true, a click
 # does nothing while Share, Upload, Lens or OCR is on.

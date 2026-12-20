@@ -70,7 +70,7 @@ Item {
     // an action that would send the capture away).
     property bool requireDrag: false
     // Smallest dragged region in pixels ([region] minSize)
-    property int minSize: 10
+    property int minSize: 20
 
     // Local coordinates on this monitor (full-monitor fallback, or a drag
     // that stayed inside this monitor).
@@ -239,8 +239,9 @@ Item {
     Rectangle {
         id: dimLabel
 
-        // Only the monitor the pointer is on shows the size label.
-        visible: root.dragging && !root.canceled && root.selectionWidth > 20 && root.hasCursor
+        // Only the monitor the pointer is on shows the size label, and only
+        // once the box is big enough to be captured (same limit as minSize).
+        visible: root.dragging && !root.canceled && root.selectionWidth >= Math.max(1, root.minSize) && root.selectionHeight >= Math.max(1, root.minSize) && root.hasCursor
         z: 4
         x: Math.max(10, Math.min(root.width - width - 10, root.selectionX + root.selectionWidth / 2 - width / 2))
         y: {

@@ -68,7 +68,7 @@ Every capture goes through the same steps:
 
 In region mode the box grows from where you press, and shows (with its size) once you move 5 pixels. A plain click does nothing by default. Set `[region] clickCapture = true` to make a click capture the whole monitor (see [Minimum size](#minimum-size)). Even then, with Share, Upload, Lens or OCR on, a click does nothing, so a stray click can't send the whole screen.
 
-A dragged region smaller than `[region] minSize` (10 pixels) is dropped too (see [Minimum size](#minimum-size)).
+A dragged region smaller than `[region] minSize` (20 pixels) is dropped too (see [Minimum size](#minimum-size)).
 
 `shift + a` captures all monitors at the same instant, then opens each one in the editor in turn. Clipboard, Lens and OCR use the focused monitor's image. Share and Upload send every monitor's image.
 
@@ -280,7 +280,7 @@ programs.qsshot.settings = {
 
   region = {
     ratio = "free";                   # "free" or "W:H", e.g. "16:9" "9:16" "1:1" "1.91:1"
-    minSize = 10;                     # smallest drag in pixels, 0 = no limit
+    minSize = 20;                     # smallest drag in pixels, 0 = no limit
     clickCapture = false;             # true: a click captures the whole monitor
     sizeGradient = true;              # colour bands in the size label while you drag
     sizeGradientSpeed = 1;            # 2 = twice as fast, 0.5 = half
@@ -503,7 +503,7 @@ With a ratio on, the box is the biggest one of that ratio inside what you drag, 
 ```toml
 [region]
 # Smallest dragged region in pixels, width and height. 0 = no limit.
-minSize = 10
+minSize = 20
 # true: a click without a drag captures the whole monitor. Default false.
 clickCapture = false
 ```
@@ -522,7 +522,7 @@ sizeGradientSpeed = 1
 sizeColor = "#ffffff"
 ```
 
-While you drag, the region's size (`1153 × 576`) shows above it. By default bands of `sizeColor` (white) and the accent colour slide through the numbers. Set `sizeGradient = false` for plain numbers in `sizeColor`. `--size-gradient off` (or `HQF_SIZE_GRADIENT=off`) turns the bands off for one run, `on` turns them on. `--size-gradient-speed 2` (or `HQF_SIZE_GRADIENT_SPEED=2`) sets the speed for one run.
+While you drag, the region's size (`1153 × 576`) shows above it. It appears once the box is at least `minSize` wide and tall, the smallest region that can be captured. By default bands of `sizeColor` (white) and the accent colour slide through the numbers. Set `sizeGradient = false` for plain numbers in `sizeColor`. `--size-gradient off` (or `HQF_SIZE_GRADIENT=off`) turns the bands off for one run, `on` turns them on. `--size-gradient-speed 2` (or `HQF_SIZE_GRADIENT_SPEED=2`) sets the speed for one run.
 
 ### File type
 
