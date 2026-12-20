@@ -151,12 +151,17 @@ Item {
             colourToggled(false);
     }
 
-    // Shift on an arrow or a line: the free end (x, y) snapped level with or
-    // straight above/below the fixed one (ax, ay), whichever is nearer
+    // Shift on an arrow or a line: the free end (x, y) snapped to the
+    // nearest 45° step round the fixed one (ax, ay): level, upright or
+    // diagonal. The end is where the pointer falls on that direction.
     function axisSnap(ax, ay, x, y) {
         if (!editor.shiftHeld)
             return Qt.point(x, y);
-        return Math.abs(x - ax) >= Math.abs(y - ay) ? Qt.point(x, ay) : Qt.point(ax, y);
+        const dx = x - ax, dy = y - ay;
+        const a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+        const ux = Math.round(Math.cos(a) * 1e6) / 1e6, uy = Math.round(Math.sin(a) * 1e6) / 1e6;
+        const d = dx * ux + dy * uy;
+        return Qt.point(ax + d * ux, ay + d * uy);
     }
 
     function makeOp(x1, y1, x2, y2) {
@@ -1396,7 +1401,7 @@ Item {
                 label: "Arrow"
                 icon: "edit-arrow"
                 key: "A"
-                tip: "Drag inside the area to draw an arrow. Hold Shift to keep it level or upright."
+                tip: "Drag inside the area to draw an arrow. Hold Shift to keep it level, upright or at 45°."
                 selected: editor.tool === "arrow"
                 onClicked: editor.toolPicked("arrow")
             }
@@ -1406,7 +1411,7 @@ Item {
                 label: "Line"
                 icon: "edit-line"
                 key: "L"
-                tip: "Drag inside the area to draw a line. Hold Shift to keep it level or upright."
+                tip: "Drag inside the area to draw a line. Hold Shift to keep it level, upright or at 45°."
                 selected: editor.tool === "line"
                 onClicked: editor.toolPicked("line")
             }
