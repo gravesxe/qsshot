@@ -46,18 +46,19 @@ QtObject {
     // along one edge is still a drag, not a click
     property real dragWidth: 0
     property real dragHeight: 0
+    // Set once the pointer moved 5 px from the press, until the next press:
+    // a plain click keeps the crosshair and never starts the box
+    property bool dragged: false
     property bool globalAnimations: true
 
-    // originX/originY: top-left of the monitor the press happened on. An empty
-    // selection is moved there first so it grows from that monitor's corner,
-    // exactly like the old per-monitor selector did.
-    function begin(x, y, originX, originY) {
-        if (sel.selectionWidth === 0 && sel.selectionHeight === 0) {
-            sel.animateSelection = false;
-            sel.selectionX = originX;
-            sel.selectionY = originY;
-            sel.animateSelection = true;
-        }
+    // The box starts as a point at the press, so it grows from the cursor.
+    function begin(x, y) {
+        sel.animateSelection = false;
+        sel.selectionX = x;
+        sel.selectionY = y;
+        sel.selectionWidth = 0;
+        sel.selectionHeight = 0;
+        sel.animateSelection = true;
         sel.canceled = false;
         sel.selecting = true;
         sel.startX = x;
@@ -70,6 +71,7 @@ QtObject {
         sel.targetHeight = 0;
         sel.dragWidth = 0;
         sel.dragHeight = 0;
+        sel.dragged = false;
     }
 
     // Biggest box of the locked ratio inside w x h: [width, height]
@@ -89,6 +91,8 @@ QtObject {
         sel.cursorY = y;
         sel.dragWidth = Math.abs(x - sel.startX);
         sel.dragHeight = Math.abs(y - sel.startY);
+        if (sel.dragWidth >= 5 || sel.dragHeight >= 5)
+            sel.dragged = true;
         // With a ratio, the box is the biggest one that fits inside the
         // dragged rectangle, anchored at the press point
         const f = sel.fit(sel.dragWidth, sel.dragHeight);
@@ -109,13 +113,14 @@ QtObject {
         sel.selectionWidth = 0;
         sel.selectionHeight = 0;
         sel.selecting = false;
+        sel.dragged = false;
         sel.animateSelection = true;
     }
 
     property Timer updateTimer: Timer {
         interval: 16
         repeat: true
-        running: sel.selecting && !sel.canceled
+        running: sel.selecting && sel.dragged && !sel.canceled
         onTriggered: {
             sel.selectionX = sel.targetX;
             sel.selectionY = sel.targetY;

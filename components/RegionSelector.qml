@@ -50,6 +50,8 @@ Item {
     readonly property real selectionHeight: selection.selectionHeight
     readonly property bool canceled: selection.canceled
     readonly property bool selecting: selection.selecting
+    // A real drag is on (not just a press): the box and its guides show
+    readonly property bool dragging: selection.selecting && selection.dragged
     // True for the one monitor the drag pointer is currently on.
     readonly property bool hasCursor: selection.cursorX >= offsetX && selection.cursorX < offsetX + width && selection.cursorY >= offsetY && selection.cursorY < offsetY + height
     // Crosshair position on this monitor, from the shared global pointer
@@ -96,7 +98,7 @@ Item {
 
         Shape {
             anchors.fill: parent
-            visible: !root.selecting
+            visible: !root.dragging
 
             ShapePath {
                 strokeWidth: 1
@@ -120,7 +122,7 @@ Item {
 
         Shape {
             anchors.fill: parent
-            visible: root.selecting
+            visible: root.dragging
 
             ShapePath {
                 strokeWidth: 1
@@ -181,7 +183,7 @@ Item {
                 root.clearSelection();
                 return ;
             }
-            s.begin(mouse.x + root.offsetX, mouse.y + root.offsetY, root.offsetX, root.offsetY);
+            s.begin(mouse.x + root.offsetX, mouse.y + root.offsetY);
         }
         onPositionChanged: (mouse) => {
             root.selection.pointerX = mouse.x + root.offsetX;
@@ -231,7 +233,7 @@ Item {
         id: dimLabel
 
         // Only the monitor the pointer is on shows the size label.
-        visible: root.selecting && !root.canceled && root.selectionWidth > 20 && root.hasCursor
+        visible: root.dragging && !root.canceled && root.selectionWidth > 20 && root.hasCursor
         z: 4
         x: Math.max(10, Math.min(root.width - width - 10, root.selectionX + root.selectionWidth / 2 - width / 2))
         y: {
