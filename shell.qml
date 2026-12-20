@@ -58,9 +58,10 @@ Scope {
     // The area being edited: x, y, w, h in global layout coordinates, plus
     // the saveScreenshot arguments it came from (lx, ly, screen)
     property var editArea: null
-    // Shapes in area coordinates ({t: "arrow", x1, y1, x2, y2, c, s} or
-    // {t: "rect", x, y, w, h, c, s}), newest on top. Undo keeps whole
-    // lists: editPast before each change, editFuture the undone ones.
+    // Shapes in area coordinates ({t: "arrow", x1, y1, x2, y2, c, s, r, o}
+    // or {t: "rect", x, y, w, h, c, s, r, f, b}; see scripts/edit.rs),
+    // newest on top. Undo keeps whole lists: editPast before each change,
+    // editFuture the undone ones.
     property var editOps: []
     property var editPast: []
     property var editFuture: []
@@ -70,6 +71,19 @@ Scope {
     property var editCurrent: null
     property string editTool: "arrow"
     onEditToolChanged: editSelected = -1
+    // How new shapes look: [edit] in config.toml, changed by the pills under
+    // the editor's toolbar for the rest of this run (chosenEditStyle holds
+    // what was picked; never saved). colour is "#rrggbbaa".
+    property var chosenEditStyle: ({})
+    readonly property var editStyle: ({
+        "colour": chosenEditStyle.colour ?? colourHex(theme.editColor),
+        "arrowRound": chosenEditStyle.arrowRound ?? theme.editRound,
+        "arrowOpen": chosenEditStyle.arrowOpen ?? theme.editArrowHead === "open",
+        "boxRound": chosenEditStyle.boxRound ?? theme.editRound,
+        "boxStyle": chosenEditStyle.boxStyle ?? theme.editBox
+    })
+    // The colour panel under the editor's toolbar is open
+    property bool editColourOpen: false
     // Edit turned off, or another mode picked, while editing: drop the area
     onEditActiveChanged: {
         if (!editActive && editing)
@@ -883,6 +897,7 @@ Scope {
     // box itself, so the old one must not be cleared under it.
     function leaveEdit(keepBox) {
         root.editing = false;
+        root.editColourOpen = false;
         root.editOps = [];
         root.editPast = [];
         root.editFuture = [];
@@ -899,6 +914,7 @@ Scope {
             return ;
         root.editCurrent = null;
         root.editing = false;
+        root.editColourOpen = false;
         root.editConfirmed = true;
         saveScreenshot(a.lx, a.ly, a.w, a.h, a.screen);
     }
@@ -947,6 +963,47 @@ Scope {
         root.editOps = root.editFuture[root.editFuture.length - 1];
         root.editFuture = root.editFuture.slice(0, -1);
         root.editSelected = -1;
+    }
+
+    // "#rrggbbaa" (QML would read 8 hex digits as #aarrggbb)
+    function colourHex(c) {
+        return "#" + [c.r, c.g, c.b, c.a].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+    }
+
+    // A style pill or the colour panel changed `key` (colour, arrowRound,
+    // arrowOpen, boxRound, boxStyle): new shapes get it, and so does the
+    // shape picked with Select. newStep: one undo step (false while the
+    // same colour drag goes on).
+    function setEditStyle(key, value, newStep) {
+        const st = Object.assign({}, root.chosenEditStyle);
+        st[key] = value;
+        root.chosenEditStyle = st;
+        const i = root.editSelected;
+        if (root.editTool !== "select" || i < 0 || i >= root.editOps.length)
+            return ;
+        const op = Object.assign({}, root.editOps[i]);
+        if (key === "colour")
+            op.c = value;
+        else if (op.t === "arrow" && key === "arrowRound")
+            op.r = value;
+        else if (op.t === "arrow" && key === "arrowOpen")
+            op.o = value;
+        else if (op.t === "rect" && key === "boxRound")
+            op.r = value ? theme.editRadius : 0;
+        else if (op.t === "rect" && key === "boxStyle")
+            Object.assign(op, editBoxFields(value));
+        else
+            return ;
+        if (newStep)
+            pushEditHistory();
+        setEditOp(i, op);
+    }
+
+    // A box's style fields for hqf-edit: f and b, left out for an outline
+    function editBoxFields(style) {
+        if (style === "fill" || style === "blur")
+            return { f: style, b: theme.editBlur };
+        return { f: undefined, b: undefined };
     }
 
     // What hqf-edit reads: the area's size and its shapes
@@ -2029,6 +2086,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                         root.cancelEngines();
                     else if (root.ratioPicking)
                         root.ratioPicking = false;
+                    else if (root.editing && root.editColourOpen)
+                        root.editColourOpen = false;
                     else if (root.editing && root.editSelected >= 0)
                         root.editSelected = -1;
                     else if (root.editing)
@@ -2159,9 +2218,10 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 onActivated: root.redoEdit()
             }
 
+            // Not while the colour panel is open: Enter there sets the hex code
             Shortcut {
                 sequences: ["Return", "Enter"]
-                enabled: root.editing && !root.picking
+                enabled: root.editing && !root.picking && !root.editColourOpen
                 onActivated: root.finishEdit()
             }
 
@@ -2377,8 +2437,13 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 canRedo: root.editFuture.length > 0
                 // Keep the toolbar clear of the bar and the pill row
                 bottomReserve: segmentedControl.visible ? segmentedControl.anchors.bottomMargin + segmentedControl.height + 56 : 0
-                strokeColor: overlay.themeRef.editColor
+                style: root.editStyle
                 strokeWidth: overlay.themeRef.editWidth
+                radius: overlay.themeRef.editRadius
+                blurStrength: overlay.themeRef.editBlur
+                swatches: overlay.themeRef.editPalette
+                colourOpen: root.editColourOpen
+                backdrop: overlay.backdrop
                 offsetX: overlay.modelData.x
                 offsetY: overlay.modelData.y
                 theme: overlay.themeRef
@@ -2395,6 +2460,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 onUndo: root.undoEdit()
                 onRedo: root.redoEdit()
                 onDone: root.finishEdit()
+                onStyleEdited: (key, value, newStep) => root.setEditStyle(key, value, newStep)
+                onColourToggled: (open) => root.editColourOpen = open
             }
 
             ControlBar {

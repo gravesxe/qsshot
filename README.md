@@ -81,19 +81,29 @@ With Edit on, the area you pick stays on screen instead of being captured. This 
 
 - Drag inside the area to draw. **Arrow** (`a`) and **Box** (`r` or `b`) are on the toolbar under the area.
 - **Select** (`v`): drag a shape to move it, or drag one of its handles to resize it (an arrow's ends, a box's corners and sides). `delete` removes the picked shape. A shape is picked by its line, so you can reach shapes inside a box. Shapes stay separate until the capture.
-- `ctrl + z` undoes the last change (a new shape, a move, a resize, a delete), `ctrl + shift + z` (or `ctrl + y`) redoes it.
+- Smaller pills under the toolbar change how the tool draws: **Colour**, **Round** (rounded corners), and **Open** (the arrow head as two lines) for Arrow, or **Fill** and **Blur** for Box. A blur box blurs the screenshot under it instead of drawing lines, and covers shapes drawn before it. With Select, the pills show and change the picked shape.
+- **Colour** opens a panel: the palette, a colour square, hue and opacity sliders, and a hex code (`#rrggbb` or `#rrggbbaa`; `enter` applies it and closes the panel, `esc` closes it).
+- `ctrl + z` undoes the last change (a new shape, a move, a resize, a delete, a style change), `ctrl + shift + z` (or `ctrl + y`) redoes it.
 - `enter` (or **Done**) captures the area. Every other step then runs as usual.
 - Drag outside the area to pick a new one. The shapes go with the old area.
 - `esc` first lets go of the picked shape, then drops the area (a right click drops it too). One more `esc` quits.
 - The bar stays up while you draw, so you can still change options (file type, clipboard, Upload, ...). Editor keys win over the overlay's keys while you draw: `a` and `r` pick editor tools, so click the bar for All or Region. Picking another mode on the bar (Window, ...) or turning Edit off drops the area. `s` starts again on the whole monitor.
 
-The shapes are drawn into the image by the `hqf-edit` helper after the capture and after Upscale, at the image's own size, so they stay sharp. Colour and line width are in `[edit]`:
+The shapes are drawn into the image by the `hqf-edit` helper after the capture and after Upscale, at the image's own size, so they stay sharp. How new shapes start out is in `[edit]`. What you pick with the pills lasts until the overlay closes and is never saved:
 
 ```toml
 [edit]
-color = "#ff3b30"   # "#RRGGBB" or "#RRGGBBAA"
-width = 4           # pixels, at the screen's size
+color = "#ff3b30"     # "#RRGGBB" or "#RRGGBBAA"
+width = 4             # pixels, at the screen's size
+round = false         # rounded corners for arrows and boxes
+radius = 10           # corner radius of a rounded box, in pixels
+arrowHead = "filled"  # or "open" (two lines)
+box = "outline"       # or "fill", "blur"
+blur = 8              # how strong a blur box is, in pixels
+palette = ["#ff3b30", "#ffcc00", "#34c759", "#007aff", "#ffffff", "#000000"]
 ```
+
+With `freeze = false` there is no still of the screen to blur, so a blur box shows as a frosted box until the capture.
 
 `shift + a` (one image per monitor) still opens satty. Set `annotationTool = "satty"` (or `"gradia"`) to use them for everything, as before.
 

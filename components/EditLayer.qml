@@ -16,8 +16,13 @@
 // which starts a new area; a right click drops the area. The Select tool
 // moves a shape (drag it) or resizes it (drag a handle), like satty's
 // pointer: a shape is hit within 7 px of its line.
+//
+// Under the toolbar, smaller pills set how the current tool draws (colour,
+// rounded corners, open arrow head, filled or blurred box); with Select
+// they change the picked shape. Colour opens ColourPanel.
 
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Shapes
 
 Item {
@@ -31,8 +36,19 @@ Item {
     property string tool: "arrow"
     property bool canUndo: false
     property bool canRedo: false
-    property color strokeColor: "#ff3b30"
+    // How new shapes look (shell.qml editStyle): colour "#rrggbbaa",
+    // arrowRound, arrowOpen, boxRound, boxStyle (outline, fill, blur)
+    property var style: ({ "colour": "#ff3b30ff", "arrowRound": false, "arrowOpen": false, "boxRound": false, "boxStyle": "outline" })
     property real strokeWidth: 4
+    // A rounded box's corner radius, and the blur strength, in pixels
+    property real radius: 10
+    property real blurStrength: 8
+    // Colours offered in the colour panel
+    property var swatches: []
+    property bool colourOpen: false
+    // The frozen screen of this monitor, which blur boxes blur (null: not
+    // frozen, they show as a plain frosted box)
+    property Item backdrop: null
     // This monitor's top-left corner in global layout coordinates
     property real offsetX: 0
     property real offsetY: 0
@@ -51,6 +67,9 @@ Item {
     signal drawn(var op)
     signal leave(bool keepBox)
     signal toolPicked(string tool)
+    // A style pill or the colour panel changed `key` (see shell.qml setEditStyle)
+    signal styleEdited(string key, var value, bool newStep)
+    signal colourToggled(bool open)
     signal undo()
     signal redo()
     signal done()
@@ -63,16 +82,40 @@ Item {
     // The toolbar shows on the monitor holding the area's centre
     readonly property bool hasBar: area !== null && ax + aw / 2 >= 0 && ax + aw / 2 < width && ay + ah / 2 >= 0 && ay + ah / 2 < height
 
-    // "#rrggbbaa" for hqf-edit (QML would read 8 digits as #aarrggbb)
-    function hex(c) {
-        return "#" + [c.r, c.g, c.b, c.a].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+    // Which shape the option pills are for: the tool's, or with Select the
+    // picked shape's ("" = none)
+    readonly property string optsType: tool === "select" ? (selectedOp ? selectedOp.t : "") : (tool === "arrow" || tool === "rect" ? tool : "")
+    // The options the pills show: the picked shape's, else the tool's
+    readonly property var shownStyle: {
+        const op = tool === "select" ? selectedOp : null;
+        if (!op)
+            return style;
+        return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline" };
+    }
+    readonly property bool colourShown: optsType === "arrow" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
+    onColourShownChanged: {
+        if (!colourShown && colourOpen)
+            colourToggled(false);
     }
 
     function makeOp(x1, y1, x2, y2) {
-        const c = hex(editor.strokeColor), s = editor.strokeWidth;
-        if (editor.tool === "rect")
-            return { t: "rect", x: x1, y: y1, w: x2 - x1, h: y2 - y1, c: c, s: s };
-        return { t: "arrow", x1: x1, y1: y1, x2: x2, y2: y2, c: c, s: s };
+        const st = editor.style, c = st.colour, s = editor.strokeWidth;
+        if (editor.tool === "rect") {
+            const op = { t: "rect", x: x1, y: y1, w: x2 - x1, h: y2 - y1, c: c, s: s };
+            if (st.boxRound)
+                op.r = editor.radius;
+            if (st.boxStyle === "fill" || st.boxStyle === "blur") {
+                op.f = st.boxStyle;
+                op.b = editor.blurStrength;
+            }
+            return op;
+        }
+        const op = { t: "arrow", x1: x1, y1: y1, x2: x2, y2: y2, c: c, s: s };
+        if (st.arrowRound)
+            op.r = true;
+        if (st.arrowOpen)
+            op.o = true;
+        return op;
     }
 
     function distToSegment(px, py, x1, y1, x2, y2) {
@@ -99,7 +142,8 @@ Item {
             } else {
                 const b = bounds(op);
                 const inOuter = x >= b.l - tol && x <= b.r + tol && y >= b.t - tol && y <= b.b + tol;
-                const inInner = x > b.l + tol && x < b.r - tol && y > b.t + tol && y < b.b - tol;
+                // A filled or blurred box is picked anywhere inside
+                const inInner = !op.f && x > b.l + tol && x < b.r - tol && y > b.t + tol && y < b.b - tol;
                 if (inOuter && !inInner)
                     return i;
             }
@@ -188,10 +232,15 @@ Item {
         return Math.hypot(op.x2 - op.x1, op.y2 - op.y1) < 5;
     }
 
-    component Annotation: Shape {
+    component Annotation: Item {
         id: shape
 
         property var op: null
+        // The frozen screen and where the area's corner is on it (blur boxes)
+        property Item backdrop: null
+        property real originX: 0
+        property real originY: 0
+
         function qcolor(h) {
             const n = (i) => parseInt(h.substr(i, 2), 16) / 255;
             return Qt.rgba(n(1), n(3), n(5), h.length > 7 ? n(7) : 1);
@@ -211,56 +260,183 @@ Item {
             const bx = x2 - ux * head, by = y2 - uy * head;
             const nx = -uy, ny = ux;
             return {
-                shaft: [Qt.point(x1, y1), Qt.point(x2 - ux * head * 0.7, y2 - uy * head * 0.7)],
-                head: [Qt.point(x2, y2), Qt.point(bx + nx * half, by + ny * half), Qt.point(bx - nx * half, by - ny * half), Qt.point(x2, y2)]
+                "start": Qt.point(x1, y1),
+                "shaftEnd": Qt.point(x2 - ux * head * 0.7, y2 - uy * head * 0.7),
+                "head": [Qt.point(x2, y2), Qt.point(bx + nx * half, by + ny * half), Qt.point(bx - nx * half, by - ny * half)],
+                // A rounded head's corners are cut a fifth of its length (head_cut)
+                "cut": head * 0.2
             };
+        }
+
+        // Same as rounded_polygon in scripts/edit.rs: each corner cut `cut`
+        // along its edges (at most half an edge), joined by a curve through it
+        function roundedPath(pts, cut) {
+            const n = pts.length;
+            const f = (v) => Math.round(v * 1000) / 1000;
+            const corner = (i) => {
+                const v = pts[i], p = pts[(i + n - 1) % n], q = pts[(i + 1) % n];
+                const toward = (o) => {
+                    const len = Math.hypot(o.x - v.x, o.y - v.y);
+                    const c = Math.min(cut, len / 2);
+                    return len > 0 ? Qt.point(v.x + (o.x - v.x) * c / len, v.y + (o.y - v.y) * c / len) : v;
+                };
+                return [toward(p), v, toward(q)];
+            };
+            const s0 = corner(0)[2];
+            let d = `M ${f(s0.x)} ${f(s0.y)}`;
+            for (let k = 1; k <= n; k++) {
+                const c = corner(k % n);
+                d += ` L ${f(c[0].x)} ${f(c[0].y)} Q ${f(c[1].x)} ${f(c[1].y)} ${f(c[2].x)} ${f(c[2].y)}`;
+            }
+            return d + " Z";
         }
 
         readonly property bool isArrow: op !== null && op.t === "arrow"
         readonly property bool isRect: op !== null && op.t === "rect"
+        readonly property bool isOpen: isArrow && !!op.o
+        readonly property bool isFill: isRect && op.f === "fill"
+        readonly property bool isBlur: isRect && op.f === "blur"
+        readonly property bool rounded: op !== null && !!op.r
         readonly property var geo: isArrow ? shape.arrowGeometry(op.x1, op.y1, op.x2, op.y2, op.s) : null
         readonly property color col: op ? shape.qcolor(op.c) : "transparent"
+        readonly property real sw: op ? op.s : 0
+        // A box's edges, whatever way it was dragged
+        readonly property var box: isRect ? ({
+            "l": Math.min(op.x, op.x + op.w),
+            "t": Math.min(op.y, op.y + op.h),
+            "r": Math.max(op.x, op.x + op.w),
+            "b": Math.max(op.y, op.y + op.h)
+        }) : null
+        readonly property string boxPath: box && !isBlur ? shape.roundedPath([Qt.point(box.l, box.t), Qt.point(box.r, box.t), Qt.point(box.r, box.b), Qt.point(box.l, box.b)], op.r || 0) : ""
+        readonly property string headPath: geo && !isOpen ? shape.roundedPath(geo.head, rounded ? geo.cut : 0) : ""
 
         anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
 
-        // Arrow shaft
-        ShapePath {
-            strokeColor: shape.geo ? shape.col : "transparent"
-            strokeWidth: shape.op ? shape.op.s : 0
-            fillColor: "transparent"
-            capStyle: ShapePath.RoundCap
+        Shape {
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
 
-            PathPolyline {
-                path: shape.geo ? shape.geo.shaft : []
+            // Arrow shaft (to the tip under an open head)
+            ShapePath {
+                strokeColor: shape.geo ? shape.col : "transparent"
+                strokeWidth: shape.sw
+                fillColor: "transparent"
+                capStyle: ShapePath.RoundCap
+
+                PathPolyline {
+                    path: shape.geo ? [shape.geo.start, shape.isOpen ? shape.geo.head[0] : shape.geo.shaftEnd] : []
+                }
+
+            }
+
+            // Filled arrow head
+            ShapePath {
+                strokeColor: "transparent"
+                strokeWidth: 0
+                fillColor: shape.headPath ? shape.col : "transparent"
+
+                PathSvg {
+                    path: shape.headPath
+                }
+
+            }
+
+            // Open arrow head: two lines from the tip
+            ShapePath {
+                strokeColor: shape.isOpen && shape.geo ? shape.col : "transparent"
+                strokeWidth: shape.sw
+                fillColor: "transparent"
+                joinStyle: shape.rounded ? ShapePath.RoundJoin : ShapePath.MiterJoin
+                capStyle: shape.rounded ? ShapePath.RoundCap : ShapePath.FlatCap
+
+                PathPolyline {
+                    path: shape.isOpen && shape.geo ? [shape.geo.head[1], shape.geo.head[0], shape.geo.head[2]] : []
+                }
+
+            }
+
+            // Box: outline or filled
+            ShapePath {
+                strokeColor: shape.boxPath && !shape.isFill ? shape.col : "transparent"
+                strokeWidth: shape.sw
+                fillColor: shape.isFill ? shape.col : "transparent"
+                joinStyle: shape.rounded ? ShapePath.RoundJoin : ShapePath.MiterJoin
+
+                PathSvg {
+                    path: shape.boxPath
+                }
+
             }
 
         }
 
-        // Arrow head
-        ShapePath {
-            strokeColor: "transparent"
-            strokeWidth: 0
-            fillColor: shape.geo ? shape.col : "transparent"
+        // Blur box: the frozen screen under it, blurred (hqf-edit blurs the
+        // captured image the same way). It reads a margin around the box,
+        // so its edges don't fade.
+        Item {
+            id: blurBox
 
-            PathPolyline {
-                path: shape.geo ? shape.geo.head : []
+            readonly property real pad: Math.ceil((shape.op && shape.op.b ? shape.op.b : 8) * 3) + 2
+
+            visible: shape.isBlur
+            x: shape.box ? shape.box.l : 0
+            y: shape.box ? shape.box.t : 0
+            width: shape.box ? shape.box.r - shape.box.l : 0
+            height: shape.box ? shape.box.b - shape.box.t : 0
+            clip: true
+
+            ShaderEffectSource {
+                id: blurSource
+
+                visible: false
+                width: blurBox.width + 2 * blurBox.pad
+                height: blurBox.height + 2 * blurBox.pad
+                sourceItem: shape.isBlur ? shape.backdrop : null
+                sourceRect: Qt.rect(shape.originX + blurBox.x - blurBox.pad, shape.originY + blurBox.y - blurBox.pad, width, height)
             }
 
-        }
+            Item {
+                id: blurMask
 
-        // Box (any drag direction)
-        ShapePath {
-            strokeColor: shape.isRect ? shape.col : "transparent"
-            strokeWidth: shape.op ? shape.op.s : 0
-            fillColor: "transparent"
-            joinStyle: ShapePath.MiterJoin
+                visible: false
+                width: blurSource.width
+                height: blurSource.height
+                layer.enabled: shape.isBlur && shape.rounded
 
-            PathRectangle {
-                x: shape.isRect ? Math.min(shape.op.x, shape.op.x + shape.op.w) : 0
-                y: shape.isRect ? Math.min(shape.op.y, shape.op.y + shape.op.h) : 0
-                width: shape.isRect ? Math.abs(shape.op.w) : 0
-                height: shape.isRect ? Math.abs(shape.op.h) : 0
+                Rectangle {
+                    x: blurBox.pad
+                    y: blurBox.pad
+                    width: blurBox.width
+                    height: blurBox.height
+                    radius: shape.op && shape.op.r ? Math.min(shape.op.r, width / 2, height / 2) : 0
+                    color: "white"
+                }
+
+            }
+
+            MultiEffect {
+                x: -blurBox.pad
+                y: -blurBox.pad
+                width: blurSource.width
+                height: blurSource.height
+                visible: shape.isBlur && shape.backdrop !== null
+                source: blurSource
+                autoPaddingEnabled: false
+                blurEnabled: true
+                blurMax: Math.max(4, Math.min(64, Math.round((shape.op && shape.op.b ? shape.op.b : 8) * 5)))
+                blur: 1
+                maskEnabled: shape.rounded
+                maskSource: blurMask
+            }
+
+            // Not frozen: nothing to blur in the preview
+            Rectangle {
+                anchors.fill: parent
+                visible: shape.isBlur && shape.backdrop === null
+                radius: shape.op && shape.op.r ? Math.min(shape.op.r, width / 2, height / 2) : 0
+                color: Qt.rgba(1, 1, 1, 0.3)
+                border.color: Qt.rgba(1, 1, 1, 0.6)
+                border.width: 1
             }
 
         }
@@ -282,6 +458,9 @@ Item {
                 required property var modelData
 
                 op: modelData
+                backdrop: editor.backdrop
+                originX: editor.ax
+                originY: editor.ay
             }
 
         }
@@ -289,6 +468,9 @@ Item {
         Annotation {
             op: editor.current
             visible: editor.current !== null
+            backdrop: editor.backdrop
+            originX: editor.ax
+            originY: editor.ay
         }
 
     }
@@ -383,6 +565,11 @@ Item {
         onPressed: (mouse) => {
             if (!editor.area)
                 return ;
+            if (editor.colourOpen) {
+                // A press outside the colour panel closes it, nothing else
+                editor.colourToggled(false);
+                return ;
+            }
             if (mouse.button === Qt.RightButton) {
                 editor.leave(false);
                 return ;
@@ -468,14 +655,17 @@ Item {
         border.color: editor.theme ? editor.theme.barBorder : "transparent"
         border.width: 1
         x: Math.max(10, Math.min(editor.width - width - 10, editor.ax + editor.aw / 2 - width / 2))
+        // With the option pills under it (they move with the bar)
+        readonly property real groupHeight: height + (opts.visible ? opts.height + 6 : 0)
+
         y: {
             const below = editor.ay + editor.ah + gap;
-            if (below + height <= editor.height - editor.bottomReserve - 10)
+            if (below + groupHeight <= editor.height - editor.bottomReserve - 10)
                 return below;
-            const above = editor.ay - gap - height;
+            const above = editor.ay - gap - groupHeight;
             if (above >= 10)
                 return above;
-            return Math.max(10, Math.min(editor.height - editor.bottomReserve - height - 10, editor.ay + editor.ah - height - gap));
+            return Math.max(10, Math.min(editor.height - editor.bottomReserve - groupHeight - 10, editor.ay + editor.ah - groupHeight - gap));
         }
 
         Row {
@@ -538,6 +728,198 @@ Item {
                 onClicked: editor.done()
             }
 
+        }
+
+    }
+
+    // Options for the current tool (or the picked shape), under the toolbar
+    Rectangle {
+        id: opts
+
+        visible: bar.visible && editor.optsType !== ""
+        width: optRow.implicitWidth + 8
+        height: 32
+        radius: height / 2
+        x: Math.max(10, Math.min(editor.width - width - 10, bar.x + bar.width / 2 - width / 2))
+        y: bar.y + bar.height + 6
+        color: bar.color
+        border.color: bar.border.color
+        border.width: 1
+
+        Row {
+            id: optRow
+
+            anchors.centerIn: parent
+            spacing: 2
+
+            // Dimmed, not hidden, for a blur box: the row never shifts
+            OptionPill {
+                theme: editor.theme
+                enabled: editor.colourShown
+                label: "Colour"
+                swatch: editor.shownStyle.colour
+                tip: "Pick the colour from the palette, a colour square or a hex code."
+                selected: editor.colourOpen
+                onClicked: editor.colourToggled(!editor.colourOpen)
+            }
+
+            OptionPill {
+                theme: editor.theme
+                label: "Round"
+                tip: editor.optsType === "arrow" ? "Round off the arrow head's corners." : "Round off the box's corners."
+                selected: editor.optsType === "arrow" ? editor.shownStyle.arrowRound : editor.shownStyle.boxRound
+                onClicked: {
+                    const key = editor.optsType === "arrow" ? "arrowRound" : "boxRound";
+                    editor.styleEdited(key, !selected, true);
+                }
+            }
+
+            OptionPill {
+                theme: editor.theme
+                visible: editor.optsType === "arrow"
+                label: "Open"
+                tip: "Draw the head as two lines instead of a filled triangle."
+                selected: editor.shownStyle.arrowOpen
+                onClicked: editor.styleEdited("arrowOpen", !selected, true)
+            }
+
+            OptionPill {
+                theme: editor.theme
+                visible: editor.optsType === "rect"
+                label: "Fill"
+                tip: "Fill the box with the colour."
+                selected: editor.shownStyle.boxStyle === "fill"
+                onClicked: editor.styleEdited("boxStyle", selected ? "outline" : "fill", true)
+            }
+
+            OptionPill {
+                theme: editor.theme
+                visible: editor.optsType === "rect"
+                label: "Blur"
+                tip: "Blur what is under the box instead of drawing it."
+                selected: editor.shownStyle.boxStyle === "blur"
+                onClicked: editor.styleEdited("boxStyle", selected ? "outline" : "blur", true)
+            }
+
+        }
+
+    }
+
+    // Colour panel: away from the area if it fits (under the option pills
+    // when they are under the area, above the toolbar when it is above),
+    // else beside the area and toolbar, else wherever it fits on the monitor
+    ColourPanel {
+        id: colourPanel
+
+        readonly property point spot: {
+            const w = width, h = height, gap = 8, top = 10;
+            const bottom = editor.height - editor.bottomReserve - 10;
+            const cx = Math.max(10, Math.min(editor.width - w - 10, opts.x + opts.width / 2 - w / 2));
+            const groupBelow = bar.y >= editor.ay + editor.ah - 1;
+            const groupAbove = opts.y + opts.height <= editor.ay + 1;
+            if (groupBelow && opts.y + opts.height + 6 + h <= bottom)
+                return Qt.point(cx, opts.y + opts.height + 6);
+            if (groupAbove && bar.y - 6 - h >= top)
+                return Qt.point(cx, bar.y - 6 - h);
+            // Beside: bottom lined up with the option pills
+            const y = Math.max(top, Math.min(bottom - h, opts.y + opts.height - h));
+            const right = Math.max(editor.ax + editor.aw, bar.x + bar.width, opts.x + opts.width) + gap;
+            if (right + w <= editor.width - 10)
+                return Qt.point(right, y);
+            const left = Math.min(editor.ax, bar.x, opts.x) - gap - w;
+            if (left >= 10)
+                return Qt.point(left, y);
+            return Qt.point(cx, Math.max(top, Math.min(bottom - h, opts.y + opts.height + 6)));
+        }
+
+        visible: opts.visible && editor.colourOpen && editor.colourShown
+        theme: editor.theme
+        swatches: editor.swatches
+        value: editor.shownStyle.colour
+        x: spot.x
+        y: spot.y
+        onPicked: (hex, newStep) => editor.styleEdited("colour", hex, newStep)
+        onAccepted: editor.colourToggled(false)
+    }
+
+    // A smaller pill for the options row
+    component OptionPill: Rectangle {
+        id: pill
+
+        property string label: ""
+        property string tip: ""
+        // A colour dot before the label ("#rrggbbaa"), or ""
+        property string swatch: ""
+        property bool selected: false
+        property var theme: null
+
+        signal clicked()
+
+        width: pillRow.implicitWidth + 22
+        height: 26
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        radius: height / 2
+        opacity: enabled ? 1 : 0.4
+        color: {
+            if (!pill.theme)
+                return "transparent";
+            if (selected)
+                return pill.theme.accent;
+            return pillMa.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent";
+        }
+
+        Row {
+            id: pillRow
+
+            anchors.centerIn: parent
+            spacing: 6
+
+            Rectangle {
+                visible: pill.swatch !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                width: 12
+                height: 12
+                radius: 6
+                color: {
+                    const h = pill.swatch;
+                    if (h.length < 7)
+                        return "transparent";
+                    const n = (i) => parseInt(h.substr(i, 2), 16) / 255;
+                    return Qt.rgba(n(1), n(3), n(5), h.length > 7 ? n(7) : 1);
+                }
+                border.color: Qt.rgba(1, 1, 1, 0.5)
+                border.width: 1
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: pill.label
+                color: pill.theme ? (pill.selected ? pill.theme.accentText : pill.theme.barText) : "white"
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+            }
+
+        }
+
+        MouseArea {
+            id: pillMa
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                pillTip.dismiss();
+                pill.clicked();
+            }
+        }
+
+        HoverTip {
+            id: pillTip
+
+            theme: pill.theme
+            title: pill.label
+            description: pill.tip
+            hovering: pillMa.containsMouse
         }
 
     }

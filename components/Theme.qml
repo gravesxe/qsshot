@@ -67,6 +67,16 @@ Scope {
     // [edit] section: the built-in editor's shapes
     readonly property color editColor: _get("editColor", "#ff3b30")
     readonly property real editWidth: Math.max(1, Number(_get("editWidth", 4)) || 4)
+    // Rounded corners for new arrows and boxes; arrowHead "filled" or "open";
+    // box "outline", "fill" or "blur" (the pills under the toolbar change them)
+    readonly property bool editRound: String(_get("editRound", false)) === "true"
+    readonly property string editArrowHead: String(_get("editArrowHead", "filled")) === "open" ? "open" : "filled"
+    readonly property string editBox: ["fill", "blur"].indexOf(String(_get("editBox", "outline"))) !== -1 ? String(_get("editBox", "outline")) : "outline"
+    // Corner radius of a rounded box and blur strength, in pixels
+    readonly property real editRadius: Math.max(0, Number(_get("editRadius", 10)) || 0)
+    readonly property real editBlur: Math.max(1, Number(_get("editBlur", 8)) || 8)
+    // Colours offered in the colour panel ("#RRGGBB" or "#RRGGBBAA" strings)
+    readonly property var editPalette: Array.isArray(source.editPalette) && source.editPalette.length > 0 ? source.editPalette.map(String) : ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#007aff", "#af52de", "#ff2d55", "#ffffff", "#8e8e93", "#000000"]
     // [ocr] section; see config.toml. Empty = hqf-ocr default.
     readonly property string ocrProvider: source.ocrProvider || ""
     readonly property string ocrEndpoint: source.ocrEndpoint || ""

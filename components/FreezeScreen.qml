@@ -58,6 +58,9 @@ PanelWindow {
     // soon as extraReady when not freezing
     property bool isReady: extraReady && (!freeze || (useScreencopy ? screencopy.hasContent : stillWithImage.status === Image.Ready && stillCleanImage.status === Image.Ready && (!stillPatch || stillPatchImage.status === Image.Ready)))
     property alias contentItem: root.contentItem
+    // What shows as the frozen screen (the editor's blur boxes blur it), or
+    // null when not freezing
+    readonly property Item backdrop: !freeze ? null : useScreencopy ? screencopy : showWith ? stillWithImage : stillCleanImage
 
     screen: targetScreen
     exclusionMode: ExclusionMode.Ignore

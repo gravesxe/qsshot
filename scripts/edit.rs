@@ -10,9 +10,15 @@
 //!     w, h   size of the selected area in overlay (logical) pixels; the
 //!            image may be bigger (scaled monitor, upscale), so every
 //!            coordinate and width is scaled by image size / (w, h)
-//!     OP     {"t": "arrow", "x1", "y1", "x2", "y2", "c": "#rrggbb[aa]", "s": width}
-//!            {"t": "rect",  "x", "y", "w", "h", "c", "s"}
-//!            coordinates relative to the area's top-left corner
+//!     OP     {"t": "arrow", "x1", "y1", "x2", "y2", "c": "#rrggbb[aa]", "s": width,
+//!             "r": rounded head (bool), "o": open head, two lines (bool)}
+//!            {"t": "rect",  "x", "y", "w", "h", "c", "s",
+//!             "r": corner radius, "f": "fill" | "blur" (absent = outline),
+//!             "b": blur strength in pixels}
+//!            coordinates relative to the area's top-left corner; r, o, f
+//!            and b may be left out
+//! A blur box blurs the screenshot itself (not the shapes under it, which it
+//! covers), like the overlay's preview.
 //! The image is replaced in place (written to a temp file, then renamed).
 //!
 //! Exit codes: 0 ok, 1 cannot read/draw/write, 2 bad arguments or JSON.
@@ -23,15 +29,23 @@
 use serde_json::Value;
 use std::process::ExitCode;
 use tiny_skia::{
-    Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
+    Color, FillRule, IntRect, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap,
+    PixmapPaint, Stroke, Transform,
 };
 
 const USAGE: &str = "usage: hqf-edit IMAGE.png JSON  (JSON or - for stdin)";
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum BoxStyle {
+    Outline,
+    Fill,
+    Blur,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Op {
-    Arrow { x1: f32, y1: f32, x2: f32, y2: f32, color: Color, width: f32 },
-    Rect { x: f32, y: f32, w: f32, h: f32, color: Color, width: f32 },
+    Arrow { x1: f32, y1: f32, x2: f32, y2: f32, color: Color, width: f32, round: bool, open: bool },
+    Rect { x: f32, y: f32, w: f32, h: f32, color: Color, width: f32, radius: f32, style: BoxStyle, blur: f32 },
 }
 
 #[derive(Debug)]
@@ -60,6 +74,23 @@ fn num(v: &Value, key: &str) -> Result<f32, String> {
         .ok_or_else(|| format!("missing or bad number \"{key}\""))
 }
 
+/// An optional number (0 when left out).
+fn opt_num(v: &Value, key: &str) -> Result<f32, String> {
+    match v.get(key) {
+        None | Some(Value::Null) => Ok(0.0),
+        Some(_) => num(v, key),
+    }
+}
+
+/// An optional flag: true, or a number other than 0.
+fn opt_bool(v: &Value, key: &str) -> bool {
+    match v.get(key) {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0),
+        _ => false,
+    }
+}
+
 fn parse_doc(text: &str) -> Result<Doc, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("bad JSON: {e}"))?;
     let w = num(&v, "w")?;
@@ -83,6 +114,8 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
                 y2: num(op, "y2")?,
                 color,
                 width,
+                round: opt_bool(op, "r"),
+                open: opt_bool(op, "o"),
             },
             Some("rect") => Op::Rect {
                 x: num(op, "x")?,
@@ -91,6 +124,14 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
                 h: num(op, "h")?,
                 color,
                 width,
+                radius: opt_num(op, "r")?.max(0.0),
+                style: match op.get("f").and_then(Value::as_str).unwrap_or("") {
+                    "" | "outline" => BoxStyle::Outline,
+                    "fill" => BoxStyle::Fill,
+                    "blur" => BoxStyle::Blur,
+                    other => return Err(format!("unknown box style {other:?}")),
+                },
+                blur: opt_num(op, "b")?.max(0.0),
             },
             other => return Err(format!("unknown shape {other:?}")),
         });
@@ -121,6 +162,80 @@ fn arrow_geometry(x1: f32, y1: f32, x2: f32, y2: f32, width: f32) -> Option<([Pt
     ))
 }
 
+/// A polygon with its corners rounded off: each corner is cut `cut` along
+/// both of its edges (at most half of either edge) and joined with a
+/// quadratic curve through the corner. Same as `roundedPath` in
+/// EditLayer.qml, which draws the preview with it.
+fn rounded_polygon(pts: &[Pt], cut: f32) -> Option<Path> {
+    let n = pts.len();
+    let corner = |i: usize| {
+        let v = pts[i];
+        let (p, q) = (pts[(i + n - 1) % n], pts[(i + 1) % n]);
+        let toward = |o: Pt| {
+            let len = (o.0 - v.0).hypot(o.1 - v.1);
+            let c = cut.min(len / 2.0);
+            if len > 0.0 { (v.0 + (o.0 - v.0) * c / len, v.1 + (o.1 - v.1) * c / len) } else { v }
+        };
+        (toward(p), v, toward(q))
+    };
+    let mut pb = PathBuilder::new();
+    let (_, _, start) = corner(0);
+    pb.move_to(start.0, start.1);
+    for i in (1..n).chain([0]) {
+        let (a, v, b) = corner(i);
+        pb.line_to(a.0, a.1);
+        pb.quad_to(v.0, v.1, b.0, b.1);
+    }
+    pb.close();
+    pb.finish()
+}
+
+fn polygon(pts: &[Pt]) -> Option<Path> {
+    let mut pb = PathBuilder::new();
+    pb.move_to(pts[0].0, pts[0].1);
+    for p in &pts[1..] {
+        pb.line_to(p.0, p.1);
+    }
+    pb.close();
+    pb.finish()
+}
+
+/// How far a rounded arrow head's corners are cut: a fifth of its length.
+fn head_cut(tip: Pt, left: Pt, right: Pt) -> f32 {
+    let base = ((left.0 + right.0) / 2.0, (left.1 + right.1) / 2.0);
+    (tip.0 - base.0).hypot(tip.1 - base.1) * 0.2
+}
+
+/// Box blur of `p` with radius `r`, three passes each way (close to a
+/// Gaussian). Works on premultiplied pixels; edges repeat the last pixel.
+fn box_blur(p: &mut Pixmap, r: usize) {
+    if r == 0 {
+        return;
+    }
+    let (w, h) = (p.width() as usize, p.height() as usize);
+    let data = p.data_mut();
+    let mut line = Vec::new();
+    for _ in 0..3 {
+        for (len, count, step, stride) in [(w, h, 4, w * 4), (h, w, w * 4, 4)] {
+            for k in 0..count {
+                let base = k * stride;
+                for c in 0..4 {
+                    line.clear();
+                    line.extend((0..len).map(|i| data[base + i * step + c] as u32));
+                    let at = |i: isize| line[i.clamp(0, len as isize - 1) as usize];
+                    let mut sum: u32 = (-(r as isize)..=r as isize).map(at).sum();
+                    let div = (2 * r + 1) as u32;
+                    for i in 0..len {
+                        data[base + i * step + c] = ((sum + div / 2) / div) as u8;
+                        sum += at(i as isize + r as isize + 1);
+                        sum -= at(i as isize - r as isize);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn paint(color: Color) -> Paint<'static> {
     let mut p = Paint::default();
     p.set_color(color);
@@ -134,41 +249,93 @@ fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
     // Stroke widths follow the mean scale (equal unless the area was stretched)
     let sw = (sx + sy) / 2.0;
     let t = Transform::identity();
+    // Blur boxes blur the screenshot as captured, not the shapes
+    let original = doc
+        .ops
+        .iter()
+        .any(|op| matches!(op, Op::Rect { style: BoxStyle::Blur, .. }))
+        .then(|| pixmap.clone());
     for op in &doc.ops {
         match *op {
-            Op::Arrow { x1, y1, x2, y2, color, width } => {
+            Op::Arrow { x1, y1, x2, y2, color, width, round, open } => {
                 let w = width * sw;
                 let Some((shaft, head)) = arrow_geometry(x1 * sx, y1 * sy, x2 * sx, y2 * sy, w) else {
                     continue;
                 };
+                let [tip, left, right] = head;
                 let mut pb = PathBuilder::new();
                 pb.move_to(shaft[0].0, shaft[0].1);
-                pb.line_to(shaft[1].0, shaft[1].1);
+                // An open head is two lines: the shaft runs to the tip
+                let end = if open { tip } else { shaft[1] };
+                pb.line_to(end.0, end.1);
                 let stroke = Stroke { width: w, line_cap: LineCap::Round, ..Stroke::default() };
                 if let Some(path) = pb.finish() {
                     pixmap.stroke_path(&path, &paint(color), &stroke, t, None);
                 }
-                let mut pb = PathBuilder::new();
-                pb.move_to(head[0].0, head[0].1);
-                pb.line_to(head[1].0, head[1].1);
-                pb.line_to(head[2].0, head[2].1);
-                pb.close();
-                if let Some(path) = pb.finish() {
-                    pixmap.fill_path(&path, &paint(color), FillRule::Winding, t, None);
+                if open {
+                    let mut pb = PathBuilder::new();
+                    pb.move_to(left.0, left.1);
+                    pb.line_to(tip.0, tip.1);
+                    pb.line_to(right.0, right.1);
+                    let stroke = if round {
+                        Stroke { width: w, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() }
+                    } else {
+                        Stroke { width: w, line_cap: LineCap::Butt, line_join: LineJoin::Miter, ..Stroke::default() }
+                    };
+                    if let Some(path) = pb.finish() {
+                        pixmap.stroke_path(&path, &paint(color), &stroke, t, None);
+                    }
+                } else {
+                    let path = if round { rounded_polygon(&head, head_cut(tip, left, right)) } else { polygon(&head) };
+                    if let Some(path) = path {
+                        pixmap.fill_path(&path, &paint(color), FillRule::Winding, t, None);
+                    }
                 }
             }
-            Op::Rect { x, y, w, h, color, width } => {
+            Op::Rect { x, y, w, h, color, width, radius, style, blur } => {
                 // Any corner order: a box dragged up or left has negative w/h
                 let (l, r) = (x.min(x + w) * sx, x.max(x + w) * sx);
                 let (tp, b) = (y.min(y + h) * sy, y.max(y + h) * sy);
-                let Some(rect) = Rect::from_ltrb(l, tp, r, b) else { continue };
-                let path = PathBuilder::from_rect(rect);
-                let stroke = Stroke { width: width * sw, line_join: LineJoin::Miter, ..Stroke::default() };
-                pixmap.stroke_path(&path, &paint(color), &stroke, t, None);
+                if r - l <= 0.0 || b - tp <= 0.0 {
+                    continue;
+                }
+                let corners = [(l, tp), (r, tp), (r, b), (l, b)];
+                let Some(path) = rounded_polygon(&corners, radius * sw) else { continue };
+                match style {
+                    BoxStyle::Outline => {
+                        let join = if radius > 0.0 { LineJoin::Round } else { LineJoin::Miter };
+                        let stroke = Stroke { width: width * sw, line_join: join, ..Stroke::default() };
+                        pixmap.stroke_path(&path, &paint(color), &stroke, t, None);
+                    }
+                    BoxStyle::Fill => pixmap.fill_path(&path, &paint(color), FillRule::Winding, t, None),
+                    BoxStyle::Blur => {
+                        let Some(src) = &original else { continue };
+                        blur_into(pixmap, src, &path, (l, tp, r, b), blur * sw);
+                    }
+                }
             }
         }
     }
     Ok(())
+}
+
+/// Draw `src` blurred by `strength` pixels into `dst`, inside `path`
+/// (whose bounds are `ltrb`). The blur reads pixels around the box too, so
+/// its edges don't fade.
+fn blur_into(dst: &mut Pixmap, src: &Pixmap, path: &Path, ltrb: (f32, f32, f32, f32), strength: f32) {
+    let r = strength.round().max(0.0) as usize;
+    let pad = 3 * r as i32 + 1;
+    let (l, t, rr, b) = ltrb;
+    let Some(rect) = IntRect::from_ltrb(l.floor() as i32 - pad, t.floor() as i32 - pad, rr.ceil() as i32 + pad, b.ceil() as i32 + pad) else {
+        return;
+    };
+    // clone_rect cuts the rectangle to the image
+    let Some(mut part) = src.clone_rect(rect) else { return };
+    let (px, py) = (rect.x().max(0), rect.y().max(0));
+    box_blur(&mut part, r);
+    let Some(mut mask) = Mask::new(dst.width(), dst.height()) else { return };
+    mask.fill_path(path, FillRule::Winding, true, Transform::identity());
+    dst.draw_pixmap(px, py, part.as_ref(), &PixmapPaint::default(), Transform::identity(), Some(&mask));
 }
 
 fn run(image: &str, json: &str) -> Result<(), (u8, String)> {
@@ -297,6 +464,76 @@ mod tests {
         let doc = parse_doc(r##"{"w":10,"h":10,"ops":[{"t":"arrow","x1":5,"y1":5,"x2":5.2,"y2":5.2,"c":"#ff0000","s":4}]}"##).unwrap();
         draw(&mut p, &doc).unwrap();
         assert_eq!(rgb(&p, 5, 5), WHITE);
+    }
+
+    fn drawn(w: u32, h: u32, json: &str) -> Pixmap {
+        let mut p = blank(w, h);
+        draw(&mut p, &parse_doc(json).unwrap()).unwrap();
+        p
+    }
+
+    #[test]
+    fn optional_fields() {
+        let doc = parse_doc(r##"{"w":10,"h":10,"ops":[{"t":"rect","x":0,"y":0,"w":5,"h":5,"c":"#ff0000","s":1}]}"##).unwrap();
+        assert!(matches!(doc.ops[0], Op::Rect { radius: 0.0, style: BoxStyle::Outline, .. }));
+        assert!(parse_doc(r##"{"w":10,"h":10,"ops":[{"t":"rect","x":0,"y":0,"w":5,"h":5,"c":"#ff0000","s":1,"f":"glow"}]}"##).is_err());
+        let doc = parse_doc(r##"{"w":10,"h":10,"ops":[{"t":"arrow","x1":0,"y1":0,"x2":5,"y2":5,"c":"#ff0000","s":1,"r":true,"o":1}]}"##).unwrap();
+        assert!(matches!(doc.ops[0], Op::Arrow { round: true, open: true, .. }));
+    }
+
+    #[test]
+    fn rect_rounded_corners() {
+        let p = drawn(100, 100, r##"{"w":100,"h":100,"ops":[{"t":"rect","x":20,"y":20,"w":60,"h":40,"c":"#ff0000","s":4,"r":12}]}"##);
+        assert_eq!(rgb(&p, 20, 20), WHITE); // the corner is cut off
+        assert_eq!(rgb(&p, 50, 20), RED); // the edges stay
+        assert_eq!(rgb(&p, 20, 40), RED);
+        assert_eq!(rgb(&p, 50, 40), WHITE);
+    }
+
+    #[test]
+    fn rect_filled() {
+        let p = drawn(100, 100, r##"{"w":100,"h":100,"ops":[{"t":"rect","x":20,"y":20,"w":60,"h":40,"c":"#ff0000","s":4,"f":"fill"}]}"##);
+        assert_eq!(rgb(&p, 50, 40), RED);
+        assert_eq!(rgb(&p, 21, 21), RED);
+        assert_eq!(rgb(&p, 85, 40), WHITE); // no stroke past the edge
+    }
+
+    #[test]
+    fn rect_blurred() {
+        // Left half black, right half white; blur a box across the edge
+        let mut p = blank(100, 40);
+        let mut black = Paint::default();
+        black.set_color(Color::BLACK);
+        p.fill_rect(tiny_skia::Rect::from_xywh(0.0, 0.0, 50.0, 40.0).unwrap(), &black, Transform::identity(), None);
+        // A red line the blur must cover (it blurs the screenshot, not shapes)
+        let doc = parse_doc(r##"{"w":100,"h":40,"ops":[
+            {"t":"arrow","x1":30,"y1":20,"x2":45,"y2":20,"c":"#ff0000","s":2},
+            {"t":"rect","x":30,"y":5,"w":40,"h":30,"c":"#ff0000","s":4,"f":"blur","b":4}]}"##)
+        .unwrap();
+        draw(&mut p, &doc).unwrap();
+        let (r, g, _) = rgb(&p, 50, 20);
+        assert!(r > 40 && r < 215 && r == g, "edge is grey, got {r}");
+        assert_eq!(rgb(&p, 35, 20), (0, 0, 0)); // the line is gone, far side stays black
+        assert_eq!(rgb(&p, 50, 2), (255, 255, 255)); // outside the box: sharp
+        assert_eq!(rgb(&p, 49, 2), (0, 0, 0));
+    }
+
+    #[test]
+    fn arrow_open_head() {
+        let p = drawn(200, 100, r##"{"w":200,"h":100,"ops":[{"t":"arrow","x1":20,"y1":50,"x2":180,"y2":50,"c":"#ff0000","s":4,"o":true}]}"##);
+        assert_eq!(rgb(&p, 100, 50), RED); // shaft
+        assert_eq!(rgb(&p, 179, 50), RED); // runs to the tip
+        assert_eq!(rgb(&p, 165, 46), WHITE); // inside the V: no fill
+        assert_eq!(rgb(&p, 158, 39), RED); // the upper line, near its end
+    }
+
+    #[test]
+    fn arrow_round_head() {
+        let sharp = drawn(200, 100, r##"{"w":200,"h":100,"ops":[{"t":"arrow","x1":20,"y1":50,"x2":180,"y2":50,"c":"#ff0000","s":4}]}"##);
+        let round = drawn(200, 100, r##"{"w":200,"h":100,"ops":[{"t":"arrow","x1":20,"y1":50,"x2":180,"y2":50,"c":"#ff0000","s":4,"r":true}]}"##);
+        assert_eq!(rgb(&sharp, 177, 50), RED);
+        assert_eq!(rgb(&round, 178, 50), WHITE); // the tip is rounded off
+        assert_eq!(rgb(&round, 165, 50), RED); // the head is still there
     }
 
     #[test]
