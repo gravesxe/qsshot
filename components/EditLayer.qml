@@ -140,8 +140,21 @@ Item {
             colourToggled(false);
     }
 
+    // Shift on an arrow or a line: the free end (x, y) snapped level with or
+    // straight above/below the fixed one (ax, ay), whichever is nearer
+    function axisSnap(ax, ay, x, y) {
+        if (!editor.shiftHeld)
+            return Qt.point(x, y);
+        return Math.abs(x - ax) >= Math.abs(y - ay) ? Qt.point(x, ay) : Qt.point(ax, y);
+    }
+
     function makeOp(x1, y1, x2, y2) {
         const st = editor.style, c = st.colour, s = editor.strokeWidth;
+        if (editor.tool === "arrow" || editor.tool === "line") {
+            const e = axisSnap(x1, y1, x2, y2);
+            x2 = e.x;
+            y2 = e.y;
+        }
         if (editor.tool === "marker")
             return markerOp(x2, y2, editor.nextMarker, c);
         if (editor.tool === "ellipse") {
@@ -414,11 +427,13 @@ Item {
         const o = Object.assign({}, op);
         if (editor.isSegment(o)) {
             if (h === "p1") {
-                o.x1 += dx;
-                o.y1 += dy;
+                const e = axisSnap(o.x2, o.y2, o.x1 + dx, o.y1 + dy);
+                o.x1 = e.x;
+                o.y1 = e.y;
             } else {
-                o.x2 += dx;
-                o.y2 += dy;
+                const e = axisSnap(o.x1, o.y1, o.x2 + dx, o.y2 + dy);
+                o.x2 = e.x;
+                o.y2 = e.y;
             }
             return o;
         }
@@ -1344,7 +1359,7 @@ Item {
                 label: "Arrow"
                 icon: "edit-arrow"
                 key: "A"
-                tip: "Drag inside the area to draw an arrow."
+                tip: "Drag inside the area to draw an arrow. Hold Shift to keep it level or upright."
                 selected: editor.tool === "arrow"
                 onClicked: editor.toolPicked("arrow")
             }
@@ -1354,7 +1369,7 @@ Item {
                 label: "Line"
                 icon: "edit-line"
                 key: "L"
-                tip: "Drag inside the area to draw a line."
+                tip: "Drag inside the area to draw a line. Hold Shift to keep it level or upright."
                 selected: editor.tool === "line"
                 onClicked: editor.toolPicked("line")
             }
