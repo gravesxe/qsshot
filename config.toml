@@ -247,8 +247,10 @@ sizeColor = "#ffffff"
 color = "accent"
 # Line width in pixels (at the screen's size; scaled with the image)
 width = 4
-# Rounded corners for new arrows (the head) and boxes, round ends for lines
-round = false
+# Round on for new shapes: rounded corners for arrow heads and boxes, round
+# ends for lines. true (all of them), false (none), or a list of the ones
+# that start rounded, e.g. ["arrow", "box"]. The Round pill switches it.
+round = true
 # Corner radius of a rounded box, in pixels
 radius = 10
 # Arrow head: "filled" (a triangle) or "open" (two lines)

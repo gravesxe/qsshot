@@ -101,7 +101,7 @@ The shapes are drawn into the image by the `hqf-edit` helper after the capture a
 [edit]
 color = "accent"      # the accent colour, or "#RRGGBB" / "#RRGGBBAA"
 width = 4             # pixels, at the screen's size
-round = false         # rounded corners for arrows and boxes, round ends for lines
+round = true          # Round on for new shapes: true, false, or a list like ["arrow", "box"] (arrow, line, box)
 radius = 10           # corner radius of a rounded box, in pixels
 arrowHead = "filled"  # or "open" (two lines)
 box = "outline"       # or "fill", "blur"

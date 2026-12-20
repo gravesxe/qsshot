@@ -73,7 +73,14 @@ Scope {
     readonly property real editWidth: Math.max(1, Number(_get("editWidth", 4)) || 4)
     // Rounded corners for new arrows and boxes; arrowHead "filled" or "open";
     // box "outline", "fill" or "blur" (the pills under the toolbar change them)
-    readonly property bool editRound: String(_get("editRound", false)) === "true"
+    // Shapes that start with Round on: true (all, the default), false
+    // (none) or a list of "arrow", "line", "box"
+    readonly property var editRoundShapes: {
+        const v = source.editRound;
+        if (Array.isArray(v))
+            return v.map((x) => String(x).trim().toLowerCase());
+        return String(v === undefined ? true : v).trim().toLowerCase() === "false" ? [] : ["arrow", "line", "box"];
+    }
     readonly property string editArrowHead: String(_get("editArrowHead", "filled")) === "open" ? "open" : "filled"
     readonly property string editBox: ["fill", "blur"].indexOf(String(_get("editBox", "outline"))) !== -1 ? String(_get("editBox", "outline")) : "outline"
     // Corner radius of a rounded box and blur strength, in pixels

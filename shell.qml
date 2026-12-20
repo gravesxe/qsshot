@@ -90,10 +90,10 @@ Scope {
     property var chosenEditStyle: ({})
     readonly property var editStyle: ({
         "colour": chosenEditStyle.colour ?? colourHex(theme.editColor),
-        "arrowRound": chosenEditStyle.arrowRound ?? theme.editRound,
+        "arrowRound": chosenEditStyle.arrowRound ?? theme.editRoundShapes.indexOf("arrow") !== -1,
         "arrowOpen": chosenEditStyle.arrowOpen ?? theme.editArrowHead === "open",
-        "lineRound": chosenEditStyle.lineRound ?? theme.editRound,
-        "boxRound": chosenEditStyle.boxRound ?? theme.editRound,
+        "lineRound": chosenEditStyle.lineRound ?? theme.editRoundShapes.indexOf("line") !== -1,
+        "boxRound": chosenEditStyle.boxRound ?? theme.editRoundShapes.indexOf("box") !== -1,
         "boxStyle": chosenEditStyle.boxStyle ?? theme.editBox,
         "textFill": chosenEditStyle.textFill ?? theme.editTextBackground,
         "highlightLine": chosenEditStyle.highlightLine ?? theme.editHighlight === "line",
