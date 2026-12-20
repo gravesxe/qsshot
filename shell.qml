@@ -27,7 +27,7 @@ Scope {
     property bool instantFired: false
     // GUI items [gui] hide can remove (with their keys). Region, Window, Edit
     // and Temp always stay. Command-line flags still work for hidden ones.
-    readonly property var hideableItems: ["lens", "share", "upload", "ocr", "translate", "screen", "all", "all-separate", "name", "type", "clipboard", "metadata", "upscale", "ratio"]
+    readonly property var hideableItems: ["lens", "share", "upload", "ocr", "translate", "screen", "all", "all-separate", "name", "type", "clipboard", "metadata", "upscale", "cursor", "ratio"]
     readonly property var hiddenItems: {
         const v = theme.guiHide;
         const want = (Array.isArray(v) ? v.map(String) : String(v || "").split(/[\s,+]+/)).map((e) => e.trim().toLowerCase()).filter((e) => e.length > 0);
@@ -165,6 +165,15 @@ Scope {
     }
     property string chosenStrip: ""
     readonly property bool stripMetadata: chosenStrip ? chosenStrip === "strip" : configuredStrip
+    // Mouse cursor in the screenshot. Default: HQF_CURSOR (--cursor) >
+    // cursor in config.toml (false). The Cursor button (or P) flips it for
+    // this screenshot only.
+    readonly property bool configuredCursor: {
+        const e = String(Quickshell.env("HQF_CURSOR") || "").trim().toLowerCase();
+        return e === "show" ? true : e === "hide" ? false : theme.cursor;
+    }
+    property string chosenCursor: ""
+    readonly property bool showCursor: chosenCursor ? chosenCursor === "show" : configuredCursor
     // Random file name (saved file, the file on the clipboard, a kept path)
     // instead of screenshot-<date>. Default: HQF_NAME (--name) > [save]
     // randomName (false). The Name button (or N) flips it for this
@@ -262,6 +271,20 @@ Scope {
     property var theme: themeObj
     property bool capturing: false
     property bool overlaysVisible: true
+    // Stills for freeze, grabbed with grim before the overlay appears
+    // (stillCmd): c-<output>.ppm has the cursor as it really was (shape and
+    // spot), n-<output>.ppm has none. The overlay shows one of them
+    // (showCursor), so what you see is what is captured. Until they exist
+    // the overlays stay unmapped. stillDir "" after stillsDone = the grab
+    // failed: the overlays fall back to a ScreencopyView.
+    property string stillDir: ""
+    property bool stillsDone: false
+    // The grab can take ~2 s over moving content: the watchdog (no still
+    // shown in time = quit) only starts once it is done
+    onStillsDoneChanged: {
+        if (stillsDone)
+            readyWatchdog.start();
+    }
 
     function shellEscape(s) {
         return "'" + s.replace(/'/g, "'\\''") + "'";
@@ -423,6 +446,10 @@ Scope {
 
     function toggleStrip() {
         chosenStrip = stripMetadata ? "keep" : "strip";
+    }
+
+    function toggleCursor() {
+        chosenCursor = showCursor ? "hide" : "show";
     }
 
     // Image -> Path -> Link -> Text -> None -> Image. Link only while Upload
@@ -657,10 +684,19 @@ Scope {
                 break;
             }
         }
-        const s = [root.ocrFn + root.translateFn + root.lensFn + root.uploadFn + root.pipelineFns + root.scratchDirCmd, `hqf_focus=${focus}; hqf_pics=${shellEscape(dir)}; hqf_lens_hold=${root.lensActive && (root.copyText || root.copyPath || root.copyLink) ? 1 : ""}; hqf_ocr_copy=${root.copyText ? 1 : ""}; hqf_expiry=${shellEscape(root.uploadExpiry)}`,
+        const s = [root.ocrFn + root.translateFn + root.lensFn + root.uploadFn + root.cursorFns + root.pipelineFns + root.scratchDirCmd, `hqf_focus=${focus}; hqf_pics=${shellEscape(dir)}; hqf_lens_hold=${root.lensActive && (root.copyText || root.copyPath || root.copyLink) ? 1 : ""}; hqf_ocr_copy=${root.copyText ? 1 : ""}; hqf_expiry=${shellEscape(root.uploadExpiry)}`,
             `hqf_fmt=${shellEscape(root.saveFormat)}; hqf_ext=${shellEscape(formatExt(root.saveFormat))}; hqf_quality=${Math.max(0, Math.min(100, Math.round(theme.saveQuality || 0)))}; hqf_strip=${root.stripMetadata ? 1 : ""}; hqf_opt=${theme.saveOptimise ? 1 : ""}; hqf_mime=${shellEscape(formatMime(root.saveFormat))}; hqf_copy_bin=${shellEscape(root.copyLocalBin)}`];
+        // With freeze the overlay's still holds the cursor (or not), so the
+        // live cursor (the + of the overlay) never belongs in the shot
+        const hideCursor = theme.freeze || !root.showCursor;
+        if (hideCursor)
+            s.push("hqf_cursor_hide settle");
         for (let i = 0; i < images.length; i++)
             s.push(`hqf_capture ${i} ${images[i].grim}`);
+        if (hideCursor)
+            s.push("hqf_cursor_show");
+        // Tells the overlay it may hide now (screenshotProcess stdout)
+        s.push("echo hqf:captured");
         s.push(`[ "$hqf_ncap" -gt 0 ] || exit 1`);
         // Upscale first, so editing, the clipboard, saving, image search and
         // OCR all get the bigger image (and annotations aren't upscaled)
@@ -764,11 +800,13 @@ Scope {
         captureDelayTimer.start();
 
         // Anything that may take a while: don't leave the frozen overlay up
-        // meanwhile. grim has run by then (it starts at 100ms, this is 300ms).
-        // Shrinking can take a second on a big screen too.
-        if (root.editActive || root.shareActive || root.uploadActive || root.lensActive || root.ocrActive || theme.saveOptimise || root.upscaleMode !== "off")
-            hideOverlaysTimer.start();
+        // meanwhile. Shrinking can take a second on a big screen too. Hidden
+        // once the pipeline prints "hqf:captured" (grim must see the overlay,
+        // and hiding the cursor first can take up to ~1.5 s).
+        root.hideAfterCapture = root.editActive || root.shareActive || root.uploadActive || root.lensActive || root.ocrActive || theme.saveOptimise || root.upscaleMode !== "off";
     }
+
+    property bool hideAfterCapture: false
 
     // Runs the HQF_MODE instant capture once every monitor has its frozen
     // frame. Called each time an overlay becomes ready; only the last call fires.
@@ -839,7 +877,7 @@ Scope {
 
     // Private 0700 dir on tmpfs ($XDG_RUNTIME_DIR), removed when the script ends.
     readonly property string scratchDirCmd: "hqf_dir=$(mktemp -d \"${XDG_RUNTIME_DIR:-/tmp}/qsshot.XXXXXX\") || exit 1; "
-        + "trap 'rm -rf \"$hqf_dir\"' EXIT; trap 'exit 130' HUP INT TERM; "
+        + "trap 'hqf_cursor_show; rm -rf \"$hqf_dir\"' EXIT; trap 'exit 130' HUP INT TERM; "
 
     // hqf_lens FILE URL...: put the image on the clipboard, open every image
     // search engine in the browser and ask the user to paste it (Ctrl+V).
@@ -995,6 +1033,79 @@ hqf_translate() {
         + "notify-send -a HyprQuickFrame \"$hqf_ocr_title\" \"$(printf '%s' \"$hqf_o\" | head -c 240)\"; fi; }; "
         // After Lens's pastes, put the text on the clipboard
         + "hqf_ocr_copy_text() { hqf_lens_wait; printf '%s' \"$hqf_o\" | wl-copy --type text/plain && hqf_ocr_copied=1; }; "
+
+    // hqf_cursor_hide / hqf_cursor_show, shared by the pipeline and the
+    // still grab at start (stillCmd). Need $hqf_dir for their scratch files.
+    readonly property string cursorFns: `
+# Hyprland (0.57, NVIDIA) draws the cursor into every capture, grim -c or
+# not (not caused by the dynamic-cursors plugin: same with it off), so the
+# cursor is made invisible around captures that must not show it: the clean
+# still at start, and the capture itself. cursor:invisible is global:
+# hqf_cursor_show (also in the EXIT trap) puts it back. Lua configs refuse
+# "keyword", so "eval" is the fallback. Nothing happens if the cursor is
+# already invisible.
+# The cursor leaves captures only 0.1-0.6 s later (slower with the
+# dynamic-cursors plugin), so hqf_cursor_hide grabs a small square around
+# it first, then grabs again (~55 ms a try) until a grab differs from that
+# one and matches the previous grab (cursor gone, picture settled). Moving
+# content never settles: then any grab without the first one's pixels counts
+# after 20 tries (~1.1 s), and it gives up after 30 (~1.6 s). If the square
+# can't be grabbed it waits 0.8 s. "hqf_cursor_hide settle" first waits
+# (up to 8 tries) for the square to stop changing, so a fading-in overlay
+# isn't taken for the cursor leaving.
+# Quickshell kills its children outright on exit (no EXIT trap), so a hide
+# also starts a detached guard: if the marker file is still there after 4 s
+# (longer than any hide), it turns the cursor back on itself.
+hqf_cursor_hid=
+hqf_cursor_set() {
+    [ "$(hyprctl keyword cursor:invisible "$1" 2>/dev/null)" = ok ] && return 0
+    [ "$(hyprctl eval "hl.config({cursor={invisible=$1}})" 2>/dev/null)" = ok ]
+}
+hqf_cursor_hide() {
+    hqf_settle=$1
+    case $(hyprctl getoption cursor:invisible -j 2>/dev/null) in *'"bool": false'*) ;; *) return 0 ;; esac
+    hqf_cg=
+    set -- $(hyprctl cursorpos 2>/dev/null | tr -d ,)
+    [ $# -eq 2 ] && hqf_cg="$(($1 > 32 ? $1 - 32 : 0)),$(($2 > 32 ? $2 - 32 : 0)) 64x64"
+    [ -n "$hqf_cg" ] && timeout 2 grim -l 0 -g "$hqf_cg" "$hqf_dir/cur0.png" 2>/dev/null || hqf_cg=
+    if [ -n "$hqf_cg" ] && [ "$hqf_settle" = settle ]; then
+        hqf_n=0
+        while [ "$hqf_n" -lt 8 ]; do
+            hqf_n=$((hqf_n + 1))
+            sleep 0.03
+            timeout 2 grim -l 0 -g "$hqf_cg" "$hqf_dir/cur1.png" 2>/dev/null || break
+            cmp -s "$hqf_dir/cur0.png" "$hqf_dir/cur1.png" && break
+            mv -f "$hqf_dir/cur1.png" "$hqf_dir/cur0.png"
+        done
+        rm -f "$hqf_dir/cur1.png"
+    fi
+    hqf_cursor_mark=$(mktemp "\${XDG_RUNTIME_DIR:-/tmp}/qsshot-cursor.XXXXXX") || hqf_cursor_mark=
+    hqf_cursor_set true || { rm -f "$hqf_cursor_mark"; return 0; }
+    hqf_cursor_hid=1
+    [ -z "$hqf_cursor_mark" ] || setsid -f sh -c 'sleep 4; [ -e "$1" ] || exit 0; rm -f "$1"
+        [ "$(hyprctl keyword cursor:invisible false 2>/dev/null)" = ok ] || hyprctl eval "hl.config({cursor={invisible=false}})"' \
+        sh "$hqf_cursor_mark" </dev/null >/dev/null 2>&1
+    if [ -z "$hqf_cg" ]; then sleep 0.8; return 0; fi
+    hqf_n=0
+    while [ "$hqf_n" -lt 30 ]; do
+        hqf_n=$((hqf_n + 1))
+        timeout 2 grim -l 0 -g "$hqf_cg" "$hqf_dir/cur2.png" 2>/dev/null || { sleep 0.8; break; }
+        if ! cmp -s "$hqf_dir/cur0.png" "$hqf_dir/cur2.png"; then
+            cmp -s "$hqf_dir/cur1.png" "$hqf_dir/cur2.png" && break
+            [ "$hqf_n" -ge 20 ] && break
+        fi
+        mv -f "$hqf_dir/cur2.png" "$hqf_dir/cur1.png"
+        sleep 0.04
+    done
+    rm -f "$hqf_dir/cur0.png" "$hqf_dir/cur1.png" "$hqf_dir/cur2.png"
+}
+hqf_cursor_show() {
+    [ -n "$hqf_cursor_hid" ] || return 0
+    hqf_cursor_hid=
+    hqf_cursor_set false
+    rm -f "$hqf_cursor_mark"
+}
+`
 
     // Pipeline steps (see buildPipeline). Each takes an image index; the
     // image is "$hqf_dir/<i>.png" and "$hqf_dir/<i>.out" holds where it was
@@ -1380,16 +1491,72 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
         }
     }
 
-    Timer {
-        id: hideOverlaysTimer
-        interval: 300
-        repeat: false
-        onTriggered: root.overlaysVisible = false
-    }
 
     Component.onCompleted: {
         connectivityProcess.running = true;
-        readyWatchdog.start();
+        if (theme.ready)
+            startStills();
+    }
+
+    Connections {
+        target: theme
+        function onReadyChanged() {
+            if (theme.ready)
+                root.startStills();
+        }
+    }
+
+    function startStills() {
+        if (stillProcess.running || stillsDone)
+            return;
+        if (!theme.freeze) {
+            stillsDone = true;
+            return;
+        }
+        const outs = Quickshell.screens.map((sc) => shellEscape(sc.name)).join(" ");
+        stillProcess.command = ["sh", "-c", root.cursorFns + root.stillCmd(outs)];
+        stillProcess.running = true;
+    }
+
+    // Grabs every output with the cursor, hides the cursor, grabs them again
+    // without it, puts the cursor back, prints the dir. A detached cleaner
+    // deletes the stills once quickshell ($PPID) is gone.
+    function stillCmd(outs) {
+        return `
+r=\${XDG_RUNTIME_DIR:-/tmp}
+# Stills left by a run that was killed before its cleaner could start
+find "$r" -maxdepth 1 -name 'qsshot-still.*' -user "$(id -u)" -mmin +10 -exec rm -rf {} + 2>/dev/null
+d=$(mktemp -d "$r/qsshot-still.XXXXXX") || exit 1
+hqf_dir=$d; hqf_keep=
+trap 'hqf_cursor_show; [ -n "$hqf_keep" ] || rm -rf "$d"' EXIT; trap 'exit 130' HUP INT TERM
+hqf_grab() { p=; for o in ${outs}; do timeout 5 grim -t ppm -o "$o" "$d/$1-$o.ppm" & p="$p $!"; done; wait $p; }
+hqf_grab c
+hqf_cursor_hide
+hqf_grab n
+hqf_cursor_show
+for o in ${outs}; do [ -s "$d/c-$o.ppm" ] && [ -s "$d/n-$o.ppm" ] || exit 1; done
+# Quickshell kills its children on exit, so the cleaner runs detached
+setsid -f sh -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done; rm -rf "$2"' sh "$PPID" "$d" </dev/null >/dev/null 2>&1 && hqf_keep=1
+echo "$d"
+`;
+    }
+
+    Process {
+        id: stillProcess
+
+        stdout: SplitParser {
+            onRead: (line) => {
+                root.stillDir = line.trim();
+                root.stillsDone = true;
+            }
+        }
+        onExited: (code) => {
+            // Exit 0: the dir line is on its way through stdout
+            if (code !== 0 && !root.stillsDone) {
+                console.warn("qsshot: could not grab the stills; using screencopy");
+                root.stillsDone = true;
+            }
+        }
     }
 
     Timer {
@@ -1437,11 +1604,14 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
             Qt.quit();
         }
 
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (this.text.trim())
-                    console.log(this.text);
-
+        stdout: SplitParser {
+            onRead: (line) => {
+                if (line === "hqf:captured") {
+                    if (root.hideAfterCapture)
+                        root.overlaysVisible = false;
+                } else if (line.trim()) {
+                    console.log(line);
+                }
             }
         }
 
@@ -1529,9 +1699,13 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
 
             targetScreen: modelData
             freeze: root.theme.freeze
+            stillWith: root.stillDir ? root.stillDir + "/c-" + modelData.name + ".ppm" : ""
+            stillClean: root.stillDir ? root.stillDir + "/n-" + modelData.name + ".ppm" : ""
+            showCursor: root.showCursor
+            useScreencopy: root.stillsDone && !root.stillDir
             // Hyprland's monitor data (positions) loads a moment after start
             extraReady: hyprMonitor !== null && hyprMonitor.lastIpcObject !== null && hyprMonitor.lastIpcObject.x !== undefined
-            visible: root.overlaysVisible
+            visible: root.overlaysVisible && root.stillsDone
             onIsReadyChanged: root.runInstantCapture()
             Component.onCompleted: {
                 if (isFocused)
@@ -1780,6 +1954,12 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
                 sequence: "m"
                 enabled: !root.capturing && !root.picking && root.shown("metadata")
                 onActivated: root.toggleStrip()
+            }
+
+            Shortcut {
+                sequence: "p"
+                enabled: !root.capturing && !root.picking && root.shown("cursor")
+                onActivated: root.toggleCursor()
             }
 
             Shortcut {
@@ -2164,6 +2344,16 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
                     tipKey: "X"
                     tipDescription: "Make the screenshot bigger and sharper with Upscayl's AI upscaler. Auto does it only for small images, On for every one. The model guesses detail, so check text that matters. Click to switch; the default comes from config.toml."
                     onClicked: root.cycleUpscale()
+                }
+
+                FileTypeButton {
+                    visible: root.shown("cursor")
+                    theme: overlay.themeRef
+                    title: "Cursor"
+                    label: root.showCursor ? "Show" : "Hide"
+                    tipKey: "P"
+                    tipDescription: "Show keeps the mouse cursor in the screenshot. Hide makes it invisible for a moment while the screenshot is taken. A cursor that a game draws itself stays. Click to switch; the default comes from config.toml."
+                    onClicked: root.toggleCursor()
                 }
 
                 FileTypeButton {

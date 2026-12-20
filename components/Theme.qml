@@ -25,6 +25,11 @@ Scope {
     // Merged config. Section keys are flattened: [bar] text -> barText.
     readonly property var source: Object.assign({
     }, defaults, user)
+    // Both files read (or the user file found missing): values like freeze
+    // are final. shell.qml waits for this before grabbing the stills.
+    property bool defaultsLoaded: false
+    property bool userLoaded: false
+    readonly property bool ready: defaultsLoaded && userLoaded
 
     // Colours come only from config.toml. "transparent" is just the
     // placeholder shown for the instant before the file has loaded.
@@ -55,6 +60,8 @@ Scope {
     readonly property bool animations: _get("animations", true)
     // Still of each screen under the overlay (see FreezeScreen)
     readonly property bool freeze: String(_get("freeze", true)) !== "false"
+    // Mouse cursor in the screenshot (hidden by default; see hqf_cursor_hide)
+    readonly property bool cursor: String(_get("cursor", false)) === "true"
     readonly property string annotationTool: _get("annotationTool", "satty")
     // [ocr] section; see config.toml. Empty = hqf-ocr default.
     readonly property string ocrProvider: source.ocrProvider || ""
@@ -172,6 +179,8 @@ Scope {
         id: defaultFile
 
         path: root.defaultPath
+        onLoaded: root.defaultsLoaded = true
+        onLoadFailed: root.defaultsLoaded = true
         onTextChanged: {
             try {
                 root.defaults = root._read(defaultFile);
@@ -187,6 +196,8 @@ Scope {
         path: root.userPath
         // Most people have no user file; that is fine.
         printErrors: false
+        onLoaded: root.userLoaded = true
+        onLoadFailed: root.userLoaded = true
         onTextChanged: {
             try {
                 root.user = root._read(userFile);

@@ -43,6 +43,7 @@ a fully-featured Quickshell screenshot tool for Hyprland. you'll never need anot
 - `m`: strip or keep the image's metadata, for this screenshot
 - `n`: date or random file name, for this screenshot
 - `x`: upscale off, auto (small images only) or always, for this screenshot
+- `p`: hide or show the mouse cursor, for this screenshot
 - `esc` / `q`: quit
 
 Every option is also on the bar at the bottom. An active action shows as a coloured pill. Click the pill to turn it off.
@@ -228,12 +229,13 @@ The behaviour options, with every value the text options take. Each key is in `c
 # Keep only the lines you want to change from the default.
 programs.qsshot.settings = {
   freeze = true;                      # true or false
+  cursor = false;                     # true or false
   annotationTool = "satty";           # "satty" or "gradia"
 
   # Hide overlay items you don't use. Region, Window, Edit and Temp stay.
   gui.hide = [ "share" "ocr" ];       # lens share upload ocr translate screen all
                                       # all-separate name type clipboard metadata
-                                      # upscale ratio
+                                      # upscale cursor ratio
 
   ocr = {
     provider = "ollama";              # "ollama" or "openai"
@@ -321,6 +323,7 @@ Save:
   --metadata WHAT      strip (default) or keep the image's metadata
   --name WHAT          date (default) or random file name
   --upscale WHEN       AI upscale: off, auto (small images only) or always
+  --cursor WHAT        hide (default) or show the mouse cursor
 
 Other:
   --no-dmabuf          fix a blank overlay on Nvidia Vulkan
@@ -421,6 +424,8 @@ animations = true
 annotationTool = "satty"
 # Freeze the screens while you pick (true), or keep them live (false)
 freeze = true
+# Show the mouse cursor in screenshots (true), or hide it (false)
+cursor = false
 ```
 
 ### Hiding buttons
@@ -447,6 +452,7 @@ hide = ["share", "ocr"]
 | `clipboard`    | the Clipboard pill                            |
 | `metadata`     | the Metadata pill                             |
 | `upscale`      | the Upscale pill and `x`                      |
+| `cursor`       | the Cursor pill and `p`                       |
 | `ratio`        | the Ratio pill and `shift + R`                |
 
 A hidden item's key goes too (`k` for Share, and so on). Region, Window, Edit and Temp can't be hidden. Command-line flags still work: `qsshot --share` shares even with Share hidden, and its pill shows next to the bar so you can still turn it off. A hidden pill's setting keeps its `config.toml` value, so `hide = ["metadata"]` with `stripMetadata = true` always strips.
@@ -456,6 +462,14 @@ With Home Manager: `programs.qsshot.settings.gui.hide = [ "share" "ocr" ];`
 ### Freeze
 
 By default the overlay shows a still of each monitor, so a video, a game or a menu stays exactly as it was when you pressed the key while you choose the area. With `freeze = false` the screens stay live under the dim and the capture is whatever is on screen when you click. Use it if you want to pick an area while something keeps moving, then catch it at the right moment. This is a config setting only: there is no button or flag for it. It applies straight away, like the rest of `config.toml`.
+
+### Cursor
+
+Screenshots leave the mouse cursor out by default. Show keeps it: the cursor as it was when you started qsshot, with its real shape (arrow, hand, text bar) and in its real spot. The crosshair you drag with never ends up in the shot. The **Cursor** pill above the bar (or `p`) switches between Hide and Show for this screenshot only, and the overlay shows you which one you get. `cursor = true` in `config.toml` makes Show the default; `--cursor show` (or `HQF_CURSOR=show`) sets it for one run.
+
+How it works: Hyprland can draw the cursor into every capture, even when grim asks it not to (seen on Hyprland 0.57 with NVIDIA). So when qsshot opens it grabs each monitor twice before the overlay appears: once as is, and once with Hyprland's `cursor:invisible` turned on. The overlay shows one of the two. When you take the screenshot, the live cursor is made invisible again for a moment. So the cursor blinks twice: when qsshot opens, and when you capture. Each blink lasts until Hyprland has really dropped the cursor from captures: under a second when the screen around the cursor is still, about 2 seconds over a playing video (qsshot can't tell the cursor leaving from the video changing, so it waits longer). The hypr-dynamic-cursors plugin makes it slower. qsshot opens that much later too. If the cursor is already invisible, qsshot leaves it alone. If qsshot is killed while the cursor is hidden, the cursor comes back by itself after 4 seconds.
+
+A cursor that a game draws itself (Roblox, for example) is part of the window and always stays. With `freeze = false` there is no still: Show then keeps the live cursor (the crosshair, in region mode) and Hide removes it.
 
 ### Aspect ratio
 
@@ -739,6 +753,7 @@ Site and language are set in `config.toml` only. The text goes to the site in th
 - `HQF_FORMAT`: file type for this run, same as `--format`
 - `HQF_CLIPBOARD`: `image`, `path` or `none`, same as `--clipboard`
 - `HQF_METADATA`: `strip` or `keep`, same as `--metadata`
+- `HQF_CURSOR`: `show` or `hide`, same as `--cursor`
 - `HQF_ENGINES`: image search engines, same as `--engines`
 - `HQF_NAME`: `date` or `random`, same as `--name`
 - `HQF_EXPIRY`: `1h`, `12h`, `24h` or `72h`, same as `--expiry`

@@ -20,6 +20,11 @@ animations = true
 # menus, tooltips) stay put. false: the screens stay live under the dim, and
 # the capture is whatever is on screen when you click.
 freeze = true
+# Show the mouse cursor in screenshots (true/false). true: the cursor as it
+# was when qsshot opened (real shape and spot). false: no cursor. Either way
+# the cursor blinks off briefly when qsshot opens and when you capture. The
+# Cursor pill (or P) switches it for one screenshot, --cursor for one run.
+cursor = false
 # Tool to use for the "edit" screenshot action (e.g., "satty" or "gradia")
 # Edit + Temp together always uses satty (see README)
 annotationTool = "satty"
@@ -41,6 +46,7 @@ annotationTool = "satty"
 #   "clipboard"     Clipboard pill
 #   "metadata"      Metadata pill
 #   "upscale"       Upscale pill and X
+#   "cursor"        Cursor pill and P
 #   "ratio"         Ratio pill and shift + R
 # Example: hide = ["share", "ocr"]
 hide = []

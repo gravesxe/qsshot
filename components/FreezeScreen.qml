@@ -36,12 +36,21 @@ PanelWindow {
     property var targetScreen: Quickshell.screens[0]
     // false: no still, the live screen shows through the dim overlay
     property bool freeze: true
+    // Still files from shell.qml (grabbed before the overlay appeared): with
+    // the real cursor and without. showCursor picks which one shows. Both
+    // stay loaded so switching is instant.
+    property string stillWith: ""
+    property string stillClean: ""
+    property bool showCursor: false
+    // The still grab failed: freeze with a ScreencopyView instead (Hyprland
+    // bakes the cursor into it, so Hide can't remove that one)
+    property bool useScreencopy: false
     // Extra condition set by the owner (shell.qml: the compositor's monitor
     // data has loaded, which the capture geometry needs)
     property bool extraReady: true
     // Ready once there is something to show: the still's first frame, or as
     // soon as extraReady when not freezing
-    property bool isReady: extraReady && (!freeze || screencopy.hasContent)
+    property bool isReady: extraReady && (!freeze || (useScreencopy ? screencopy.hasContent : stillWithImage.status === Image.Ready && stillCleanImage.status === Image.Ready))
     property alias contentItem: root.contentItem
 
     screen: targetScreen
@@ -60,8 +69,30 @@ PanelWindow {
     ScreencopyView {
         id: screencopy
         // Not even created when not freezing: no copy of the screen is made
-        captureSource: root.freeze ? root.targetScreen : null
-        visible: root.freeze
+        captureSource: root.freeze && root.useScreencopy ? root.targetScreen : null
+        visible: root.freeze && root.useScreencopy
+        anchors.fill: parent
+        z: -1
+    }
+
+    Image {
+        id: stillWithImage
+
+        source: root.freeze && root.stillWith ? "file://" + root.stillWith : ""
+        visible: root.freeze && root.showCursor
+        asynchronous: true
+        cache: false
+        anchors.fill: parent
+        z: -1
+    }
+
+    Image {
+        id: stillCleanImage
+
+        source: root.freeze && root.stillClean ? "file://" + root.stillClean : ""
+        visible: root.freeze && !root.showCursor
+        asynchronous: true
+        cache: false
         anchors.fill: parent
         z: -1
     }
