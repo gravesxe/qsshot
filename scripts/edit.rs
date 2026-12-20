@@ -15,6 +15,8 @@
 //!            {"t": "rect",  "x", "y", "w", "h", "c", "s",
 //!             "r": corner radius, "f": "fill" | "blur" (absent = outline),
 //!             "b": blur strength in pixels}
+//!            {"t": "brush", "p": [x0, y0, x1, y1, ...], "c", "s"}
+//!             a freehand stroke through the points (smoothed, see brush_path)
 //!            coordinates relative to the area's top-left corner; r, o, f
 //!            and b may be left out
 //! A blur box blurs the screenshot itself (not the shapes under it, which it
@@ -46,6 +48,7 @@ enum BoxStyle {
 enum Op {
     Arrow { x1: f32, y1: f32, x2: f32, y2: f32, color: Color, width: f32, round: bool, open: bool },
     Rect { x: f32, y: f32, w: f32, h: f32, color: Color, width: f32, radius: f32, style: BoxStyle, blur: f32 },
+    Brush { pts: Vec<Pt>, color: Color, width: f32 },
 }
 
 #[derive(Debug)]
@@ -133,6 +136,20 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
                 },
                 blur: opt_num(op, "b")?.max(0.0),
             },
+            Some("brush") => {
+                let nums = op
+                    .get("p")
+                    .and_then(Value::as_array)
+                    .ok_or("missing \"p\" array")?
+                    .iter()
+                    .map(|n| n.as_f64().filter(|n| n.is_finite()).map(|n| n as f32))
+                    .collect::<Option<Vec<f32>>>()
+                    .ok_or("bad number in \"p\"")?;
+                if nums.len() < 4 || nums.len() % 2 != 0 {
+                    return Err("\"p\" needs two or more x, y pairs".into());
+                }
+                Op::Brush { pts: nums.chunks(2).map(|c| (c[0], c[1])).collect(), color, width }
+            }
             other => return Err(format!("unknown shape {other:?}")),
         });
     }
@@ -187,6 +204,25 @@ fn rounded_polygon(pts: &[Pt], cut: f32) -> Option<Path> {
         pb.quad_to(v.0, v.1, b.0, b.1);
     }
     pb.close();
+    pb.finish()
+}
+
+/// A freehand stroke: straight to the first midpoint, then a quadratic
+/// curve through each point to the next midpoint, straight to the last
+/// point. Same as `brushPath` in EditLayer.qml.
+fn brush_path(pts: &[Pt]) -> Option<Path> {
+    let n = pts.len();
+    if n < 2 {
+        return None;
+    }
+    let mid = |a: Pt, b: Pt| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+    let mut pb = PathBuilder::new();
+    pb.move_to(pts[0].0, pts[0].1);
+    for i in 1..n - 1 {
+        let m = mid(pts[i], pts[i + 1]);
+        pb.quad_to(pts[i].0, pts[i].1, m.0, m.1);
+    }
+    pb.line_to(pts[n - 1].0, pts[n - 1].1);
     pb.finish()
 }
 
@@ -290,6 +326,13 @@ fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
                     if let Some(path) = path {
                         pixmap.fill_path(&path, &paint(color), FillRule::Winding, t, None);
                     }
+                }
+            }
+            Op::Brush { ref pts, color, width } => {
+                let scaled: Vec<Pt> = pts.iter().map(|&(x, y)| (x * sx, y * sy)).collect();
+                let stroke = Stroke { width: width * sw, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
+                if let Some(path) = brush_path(&scaled) {
+                    pixmap.stroke_path(&path, &paint(color), &stroke, t, None);
                 }
             }
             Op::Rect { x, y, w, h, color, width, radius, style, blur } => {
@@ -534,6 +577,21 @@ mod tests {
         assert_eq!(rgb(&sharp, 177, 50), RED);
         assert_eq!(rgb(&round, 178, 50), WHITE); // the tip is rounded off
         assert_eq!(rgb(&round, 165, 50), RED); // the head is still there
+    }
+
+    #[test]
+    fn brush_stroke() {
+        assert!(parse_doc(r##"{"w":10,"h":10,"ops":[{"t":"brush","p":[1,2],"c":"#ff0000","s":2}]}"##).is_err());
+        assert!(parse_doc(r##"{"w":10,"h":10,"ops":[{"t":"brush","p":[1,2,3],"c":"#ff0000","s":2}]}"##).is_err());
+        assert!(parse_doc(r##"{"w":10,"h":10,"ops":[{"t":"brush","p":[1,2,"x",4],"c":"#ff0000","s":2}]}"##).is_err());
+        // An L: along the top, then down the right side
+        let p = drawn(100, 100, r##"{"w":100,"h":100,"ops":[{"t":"brush","p":[10,20,50,20,90,20,90,50,90,80],"c":"#ff0000","s":4}]}"##);
+        assert_eq!(rgb(&p, 10, 20), RED); // starts at the first point
+        assert_eq!(rgb(&p, 30, 20), RED);
+        assert_eq!(rgb(&p, 90, 80), RED); // ends at the last point
+        assert_eq!(rgb(&p, 90, 60), RED);
+        assert_eq!(rgb(&p, 90, 21), WHITE); // the corner is cut by the curve
+        assert_eq!(rgb(&p, 50, 50), WHITE);
     }
 
     #[test]

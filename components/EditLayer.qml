@@ -87,7 +87,7 @@ Item {
 
     // Which shape the option pills are for: the tool's, or with Select the
     // picked shape's ("" = none)
-    readonly property string optsType: tool === "select" ? (selectedOp ? selectedOp.t : "") : (tool === "arrow" || tool === "rect" ? tool : "")
+    readonly property string optsType: tool === "select" ? (selectedOp ? selectedOp.t : "") : (["arrow", "rect", "brush"].indexOf(tool) !== -1 ? tool : "")
     // The options the pills show: the picked shape's, else the tool's
     readonly property var shownStyle: {
         const op = tool === "select" ? selectedOp : null;
@@ -95,7 +95,7 @@ Item {
             return style;
         return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline" };
     }
-    readonly property bool colourShown: optsType === "arrow" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
+    readonly property bool colourShown: optsType === "arrow" || optsType === "brush" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
     onColourShownChanged: {
         if (!colourShown && colourOpen)
             colourToggled(false);
@@ -121,6 +121,12 @@ Item {
         return op;
     }
 
+    // A brush stroke from its points ([x, y] pairs, flattened as hqf-edit
+    // reads them)
+    function brushOp(pts) {
+        return { t: "brush", p: pts.slice(), c: editor.style.colour, s: editor.strokeWidth };
+    }
+
     function distToSegment(px, py, x1, y1, x2, y2) {
         const dx = x2 - x1, dy = y2 - y1;
         const l2 = dx * dx + dy * dy;
@@ -128,8 +134,18 @@ Item {
         return Math.hypot(px - x1 - t * dx, py - y1 - t * dy);
     }
 
-    // A box's edges, whatever way it was dragged
+    // A box's edges, whatever way it was dragged (a brush stroke: its points')
     function bounds(op) {
+        if (op.t === "brush") {
+            const b = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+            for (let i = 0; i < op.p.length; i += 2) {
+                b.l = Math.min(b.l, op.p[i]);
+                b.r = Math.max(b.r, op.p[i]);
+                b.t = Math.min(b.t, op.p[i + 1]);
+                b.b = Math.max(b.b, op.p[i + 1]);
+            }
+            return b;
+        }
         return { l: Math.min(op.x, op.x + op.w), t: Math.min(op.y, op.y + op.h), r: Math.max(op.x, op.x + op.w), b: Math.max(op.y, op.y + op.h) };
     }
 
@@ -142,6 +158,14 @@ Item {
             if (op.t === "arrow") {
                 if (distToSegment(x, y, op.x1, op.y1, op.x2, op.y2) <= tol)
                     return i;
+            } else if (op.t === "brush") {
+                // By the stroke, like satty (its curves stay within half a
+                // segment of the straight lines between the points)
+                const p = op.p;
+                for (let k = 0; k + 3 < p.length; k += 2) {
+                    if (distToSegment(x, y, p[k], p[k + 1], p[k + 2], p[k + 3]) <= tol)
+                        return i;
+                }
             } else {
                 const b = bounds(op);
                 const inOuter = x >= b.l - tol && x <= b.r + tol && y >= b.t - tol && y <= b.b + tol;
@@ -180,6 +204,8 @@ Item {
             o.y1 += dy;
             o.x2 += dx;
             o.y2 += dy;
+        } else if (o.t === "brush") {
+            o.p = o.p.map((v, k) => v + (k % 2 ? dy : dx));
         } else {
             o.x += dx;
             o.y += dy;
@@ -209,6 +235,14 @@ Item {
             b.t += dy;
         if (h.includes("b"))
             b.b += dy;
+        if (o.t === "brush") {
+            // Scale the stroke to the new box (it flips if edges cross)
+            const ob = bounds(op);
+            const fx = ob.r > ob.l ? (b.r - b.l) / (ob.r - ob.l) : 1;
+            const fy = ob.b > ob.t ? (b.b - b.t) / (ob.b - ob.t) : 1;
+            o.p = op.p.map((v, k) => k % 2 ? b.t + (v - ob.t) * fy : b.l + (v - ob.l) * fx);
+            return o;
+        }
         o.x = Math.min(b.l, b.r);
         o.y = Math.min(b.t, b.b);
         o.w = Math.abs(b.r - b.l);
@@ -230,6 +264,12 @@ Item {
 
     // Too small to mean anything (a click): not kept
     function tooSmall(op) {
+        if (op.t === "brush") {
+            let len = 0;
+            for (let k = 0; k + 3 < op.p.length; k += 2)
+                len += Math.hypot(op.p[k + 2] - op.p[k], op.p[k + 3] - op.p[k + 1]);
+            return len < 3;
+        }
         if (op.t === "rect")
             return Math.abs(op.w) < 3 || Math.abs(op.h) < 3;
         return Math.hypot(op.x2 - op.x1, op.y2 - op.y1) < 5;
@@ -294,7 +334,22 @@ Item {
             return d + " Z";
         }
 
+        // Same as brush_path in scripts/edit.rs: a curve through each point to
+        // the midpoint of the next segment, straight at both ends
+        function brushPath(p) {
+            const n = p.length / 2;
+            if (n < 2)
+                return "";
+            const f = (v) => Math.round(v * 1000) / 1000;
+            let d = `M ${f(p[0])} ${f(p[1])}`;
+            for (let i = 1; i < n - 1; i++)
+                d += ` Q ${f(p[2 * i])} ${f(p[2 * i + 1])} ${f((p[2 * i] + p[2 * i + 2]) / 2)} ${f((p[2 * i + 1] + p[2 * i + 3]) / 2)}`;
+            return d + ` L ${f(p[2 * n - 2])} ${f(p[2 * n - 1])}`;
+        }
+
         readonly property bool isArrow: op !== null && op.t === "arrow"
+        readonly property bool isBrush: op !== null && op.t === "brush"
+        readonly property string strokePath: isBrush ? shape.brushPath(op.p) : ""
         readonly property bool isRect: op !== null && op.t === "rect"
         readonly property bool isOpen: isArrow && !!op.o
         readonly property bool isFill: isRect && op.f === "fill"
@@ -354,6 +409,20 @@ Item {
 
                 PathPolyline {
                     path: shape.isOpen && shape.geo ? [shape.geo.head[1], shape.geo.head[0], shape.geo.head[2]] : []
+                }
+
+            }
+
+            // Brush stroke
+            ShapePath {
+                strokeColor: shape.strokePath ? shape.col : "transparent"
+                strokeWidth: shape.sw
+                fillColor: "transparent"
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+
+                PathSvg {
+                    path: shape.strokePath
                 }
 
             }
@@ -488,7 +557,7 @@ Item {
         Shape {
             id: selBox
 
-            readonly property var b: editor.selectedOp && editor.selectedOp.t === "rect" ? editor.bounds(editor.selectedOp) : null
+            readonly property var b: editor.selectedOp && editor.selectedOp.t !== "arrow" ? editor.bounds(editor.selectedOp) : null
             visible: b !== null
             preferredRendererType: Shape.CurveRenderer
 
@@ -543,6 +612,17 @@ Item {
         property var orig: null
         property string handle: ""
         property bool changed: false
+        // Brush: the stroke's points so far, flattened [x, y, ...]
+        property var pts: []
+
+        function addPoint(x, y) {
+            const n = pts.length;
+            // Keep a point every 2 px: smooth enough, and a long stroke stays small
+            if (n >= 2 && Math.hypot(x - pts[n - 2], y - pts[n - 1]) < 2)
+                return false;
+            pts.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10);
+            return true;
+        }
 
         function inside(x, y) {
             return x >= editor.ax && x < editor.ax + editor.aw && y >= editor.ay && y < editor.ay + editor.ah;
@@ -609,11 +689,19 @@ Item {
                 return ;
             }
             action = "draw";
+            if (editor.tool === "brush") {
+                pts = [];
+                addPoint(sx, sy);
+                return ;
+            }
             editor.drawing(editor.makeOp(sx, sy, sx, sy));
         }
         onPositionChanged: (mouse) => {
             const lx = mouse.x - editor.ax, ly = mouse.y - editor.ay;
-            if (action === "draw") {
+            if (action === "draw" && editor.tool === "brush") {
+                if (addPoint(lx, ly) && pts.length >= 4)
+                    editor.drawing(editor.brushOp(pts));
+            } else if (action === "draw") {
                 editor.drawing(editor.makeOp(sx, sy, lx, ly));
             } else if (action === "move" || action === "resize") {
                 const dx = lx - sx, dy = ly - sy;
@@ -631,8 +719,14 @@ Item {
             action = "";
             if (was !== "draw")
                 return ;
-            const op = editor.makeOp(sx, sy, mouse.x - editor.ax, mouse.y - editor.ay);
-            if (editor.tooSmall(op))
+            const ex = mouse.x - editor.ax, ey = mouse.y - editor.ay;
+            if (editor.tool === "brush") {
+                const n = pts.length;
+                if (pts[n - 2] !== Math.round(ex * 10) / 10 || pts[n - 1] !== Math.round(ey * 10) / 10)
+                    pts.push(Math.round(ex * 10) / 10, Math.round(ey * 10) / 10);
+            }
+            const op = editor.tool === "brush" ? editor.brushOp(pts) : editor.makeOp(sx, sy, ex, ey);
+            if (op.t === "brush" && pts.length < 4 || editor.tooSmall(op))
                 editor.drawing(null);
             else
                 editor.drawn(op);
@@ -709,6 +803,16 @@ Item {
 
             ToolButton {
                 theme: editor.theme
+                label: "Brush"
+                icon: "edit-brush"
+                key: "D"
+                tip: "Draw freehand inside the area."
+                selected: editor.tool === "brush"
+                onClicked: editor.toolPicked("brush")
+            }
+
+            ToolButton {
+                theme: editor.theme
                 label: "Undo"
                 icon: "edit-undo"
                 iconOnly: true
@@ -776,6 +880,7 @@ Item {
 
             OptionPill {
                 theme: editor.theme
+                visible: editor.optsType === "arrow" || editor.optsType === "rect"
                 label: "Round"
                 tip: editor.optsType === "arrow" ? "Round off the arrow head's corners." : "Round off the box's corners."
                 selected: editor.optsType === "arrow" ? editor.shownStyle.arrowRound : editor.shownStyle.boxRound

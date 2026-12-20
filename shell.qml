@@ -59,7 +59,8 @@ Scope {
     // the saveScreenshot arguments it came from (lx, ly, screen)
     property var editArea: null
     // Shapes in area coordinates ({t: "arrow", x1, y1, x2, y2, c, s, r, o}
-    // or {t: "rect", x, y, w, h, c, s, r, f, b}; see scripts/edit.rs),
+    // or {t: "rect", x, y, w, h, c, s, r, f, b} or {t: "brush", p: [x, y,
+    // ...], c, s}; see scripts/edit.rs),
     // newest on top. Undo keeps whole lists: editPast before each change,
     // editFuture the undone ones.
     property var editOps: []
@@ -787,7 +788,7 @@ Scope {
         // Anything it can't take (All separate) still opens satty.
         if (root.editConfirmed && root.editArea) {
             if (root.editOps.length > 0)
-                s.push(`hqf_annotate 0 ${shellEscape(editJson())}`);
+                s.push(`hqf_annotate 0 ${shellEscape(writeEditJson())}`);
         } else if (root.editActive && !gradia) {
             for (let i = 0; i < images.length; i++)
                 s.push(`hqf_edit ${i}`);
@@ -1004,6 +1005,25 @@ Scope {
         if (style === "fill" || style === "blur")
             return { f: style, b: theme.editBlur };
         return { f: undefined, b: undefined };
+    }
+
+    // The shapes go to hqf-edit in a file: brush strokes can make the JSON
+    // too big for one command-line argument (128 KiB on Linux), and the
+    // whole pipeline is one. hqf_annotate deletes the file.
+    function writeEditJson() {
+        const dir = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
+        const path = `${dir}/qsshot-edit-${Date.now()}-${Math.floor(Math.random() * 1e9)}.json`;
+        editJsonFile.path = path;
+        editJsonFile.setText(editJson());
+        return path;
+    }
+
+    FileView {
+        id: editJsonFile
+
+        blockWrites: true
+        atomicWrites: false
+        printErrors: false
     }
 
     // What hqf-edit reads: the area's size and its shapes
@@ -1471,15 +1491,20 @@ hqf_upscale() {
         rm -f "$hqf_uo"; hqf_up_err="upscayl-bin failed"
     fi
 }
-# hqf_annotate I JSON: draw the overlay's shapes into image I (hqf-edit; a
+# hqf_annotate I FILE: draw the overlay's shapes (JSON in FILE, deleted
+# after) into image I (hqf-edit; a
 # build in the repo wins over PATH). On failure the image stays as it was
 # and hqf_edit_err says why.
 hqf_edit_err=
 hqf_annotate() {
+    hqf_annotate_run "$@"
+    rm -f "$2"
+}
+hqf_annotate_run() {
     hqf_has "$1" || return 0
     hqf_eb=$hqf_edit_bin
     [ -x "$hqf_eb" ] || hqf_eb=$(command -v hqf-edit) || { hqf_edit_err="hqf-edit not found (cargo build --release)"; return 0; }
-    hqf_x=$("$hqf_eb" "$hqf_dir/$1.png" "$2" 2>&1) || hqf_edit_err="\${hqf_x:-hqf-edit failed}"
+    hqf_x=$("$hqf_eb" "$hqf_dir/$1.png" - < "$2" 2>&1) || hqf_edit_err="\${hqf_x:-hqf-edit failed}"
 }
 hqf_edit() {
     hqf_has "$1" || return 0
@@ -2198,6 +2223,12 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 sequences: ["r", "b"]
                 enabled: root.editing && !root.picking
                 onActivated: root.editTool = "rect"
+            }
+
+            Shortcut {
+                sequence: "d"
+                enabled: root.editing && !root.picking
+                onActivated: root.editTool = "brush"
             }
 
             Shortcut {
