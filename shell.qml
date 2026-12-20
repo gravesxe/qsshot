@@ -1122,7 +1122,7 @@ Scope {
         root.editGroup = list.length > 1 ? list : [];
     }
 
-    // Shift+click: shape i in or out of the picked shapes
+    // Shift/Ctrl+click: shape i in or out of the picked shapes
     function toggleEditShape(i) {
         const cur = root.editGroup.length > 0 ? root.editGroup.slice() : (root.editSelected >= 0 ? [root.editSelected] : []);
         const k = cur.indexOf(i);

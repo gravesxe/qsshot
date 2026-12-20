@@ -112,7 +112,7 @@ Item {
     signal drawing(var op)
     signal drawn(var op)
     signal leave(bool keepBox)
-    // Select: shapes caught by a selection box, or Shift+click on shape i
+    // Select: shapes caught by a selection box, or Shift/Ctrl+click on shape i
     signal groupPicked(var indices)
     signal shapeToggled(int index)
     // A drag outside the area (global x, y): "begin" once it is past
@@ -1255,8 +1255,8 @@ Item {
                 }
                 if (inside(mouse.x, mouse.y)) {
                     const i = editor.hitShape(lx, ly);
-                    if (i >= 0 && (mouse.modifiers & Qt.ShiftModifier)) {
-                        // Shift+click: in or out of the picked shapes
+                    if (i >= 0 && (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier))) {
+                        // Shift/Ctrl+click: in or out of the picked shapes
                         editor.shapeToggled(i);
                         return ;
                     }
