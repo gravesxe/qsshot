@@ -90,6 +90,8 @@ Item {
     // A move or resize is about to change shape `index` (for undo)
     signal changeStarted()
     signal opChanged(int index, var op)
+    // Eraser: shape `index` is gone (changeStarted came first, once a sweep)
+    signal erased(int index)
     signal drawing(var op)
     signal drawn(var op)
     signal leave(bool keepBox)
@@ -816,7 +818,8 @@ Item {
         id: input
 
         // "": nothing, "draw": a new shape, "move" / "resize": the Select
-        // tool on shape `index` (from `orig`, handle `handle`)
+        // tool on shape `index` (from `orig`, handle `handle`), "erase": an
+        // eraser sweep
         property string action: ""
         property real sx: 0
         property real sy: 0
@@ -836,6 +839,28 @@ Item {
             return true;
         }
 
+        // Eraser: remove every shape the pointer touches between the last
+        // spot and (x, y), checked every 3 px so a fast sweep skips nothing
+        function eraseTo(x, y) {
+            const steps = Math.max(1, Math.ceil(Math.hypot(x - sx, y - sy) / 3));
+            for (let k = 1; k <= steps; k++) {
+                const px = sx + (x - sx) * k / steps, py = sy + (y - sy) * k / steps;
+                let i = editor.hitShape(px, py);
+                while (i >= 0) {
+                    if (!changed) {
+                        // One undo step per sweep
+                        changed = true;
+                        editor.changeStarted();
+                    }
+                    editor.erased(i);
+                    // Shapes under it at the same spot go too
+                    i = editor.hitShape(px, py);
+                }
+            }
+            sx = x;
+            sy = y;
+        }
+
         function inside(x, y) {
             return x >= editor.ax && x < editor.ax + editor.aw && y >= editor.ay && y < editor.ay + editor.ah;
         }
@@ -847,6 +872,8 @@ Item {
             const ins = inside(mouseX, mouseY);
             if (editor.tool === "text")
                 return ins ? Qt.IBeamCursor : Qt.ArrowCursor;
+            if (editor.tool === "eraser")
+                return ins ? Qt.PointingHandCursor : Qt.ArrowCursor;
             if (editor.tool !== "select")
                 return ins ? Qt.CrossCursor : Qt.ArrowCursor;
             if (action === "move")
@@ -910,6 +937,11 @@ Item {
                     return ;
                 }
             }
+            if (editor.tool === "eraser" && inside(mouse.x, mouse.y)) {
+                action = "erase";
+                eraseTo(lx, ly);
+                return ;
+            }
             if (!inside(mouse.x, mouse.y)) {
                 // A new area: the RegionSelector beneath takes this press
                 editor.leave(true);
@@ -926,7 +958,9 @@ Item {
         }
         onPositionChanged: (mouse) => {
             const lx = mouse.x - editor.ax, ly = mouse.y - editor.ay;
-            if (action === "draw" && editor.tool === "brush") {
+            if (action === "erase") {
+                eraseTo(lx, ly);
+            } else if (action === "draw" && editor.tool === "brush") {
                 if (addPoint(lx, ly) && pts.length >= 4)
                     editor.drawing(editor.brushOp(pts));
             } else if (action === "draw") {
@@ -1159,6 +1193,16 @@ Item {
                 tip: "Click inside the area to place a numbered circle: 1, 2, 3 and on. Drag to place it exactly."
                 selected: editor.tool === "marker"
                 onClicked: editor.toolPicked("marker")
+            }
+
+            ToolButton {
+                theme: editor.theme
+                label: "Eraser"
+                icon: "edit-eraser"
+                key: "E"
+                tip: "Hold the button and sweep over shapes: each one you touch is removed whole. Undo brings them back."
+                selected: editor.tool === "eraser"
+                onClicked: editor.toolPicked("eraser")
             }
 
             ToolButton {

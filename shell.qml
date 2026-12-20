@@ -2401,6 +2401,12 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
             }
 
             Shortcut {
+                sequence: "e"
+                enabled: root.editing && !root.picking
+                onActivated: root.editTool = "eraser"
+            }
+
+            Shortcut {
                 sequence: "l"
                 enabled: root.editing && !root.picking
                 onActivated: root.editTool = "line"
@@ -2499,7 +2505,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 
             Shortcut {
                 sequence: "e"
-                enabled: !root.capturing && !root.picking
+                // The editor's Eraser key wins while editing
+                enabled: !root.capturing && !root.picking && !root.editing
                 onActivated: root.editActive = !root.editActive
             }
 
@@ -2684,6 +2691,10 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 onPicked: (i) => root.editSelected = i
                 onChangeStarted: root.pushEditHistory()
                 onOpChanged: (i, op) => root.setEditOp(i, op)
+                onErased: (i) => {
+                    root.editOps = root.editOps.filter((_, k) => k !== i);
+                    root.editSelected = -1;
+                }
                 onUndo: root.undoEdit()
                 onRedo: root.redoEdit()
                 onDone: root.finishEdit()
