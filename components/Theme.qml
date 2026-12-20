@@ -57,11 +57,11 @@ Scope {
     readonly property int borderRadius: _get("borderRadius", 10)
     readonly property int outlineThickness: _get("outlineThickness", 2)
     readonly property real bottomMargin: _get("bottomMargin", 60)
-    readonly property bool animations: _get("animations", true)
+    readonly property bool animations: _bool("animations", true)
     // Still of each screen under the overlay (see FreezeScreen)
-    readonly property bool freeze: String(_get("freeze", true)) !== "false"
+    readonly property bool freeze: _bool("freeze", true)
     // Mouse cursor in the screenshot (hidden by default; see qss_cursor_hide)
-    readonly property bool cursor: String(_get("cursor", false)) === "true"
+    readonly property bool cursor: _bool("cursor", false)
     // "builtin" (draw on the overlay), "satty" or "gradia"
     readonly property string annotationTool: _get("annotationTool", "builtin")
     // [edit] section: the built-in editor's shapes
@@ -84,7 +84,7 @@ Scope {
         const v = source.editRound;
         if (Array.isArray(v))
             return v.map((x) => String(x).trim().toLowerCase());
-        return String(v === undefined ? true : v).trim().toLowerCase() === "false" ? [] : ["arrow", "line", "brush", "box"];
+        return _bool("editRound", true) ? ["arrow", "line", "brush", "box"] : [];
     }
     readonly property string editArrowHead: String(_get("editArrowHead", "filled")) === "open" ? "open" : "filled"
     readonly property string editBox: ["fill", "blur"].indexOf(String(_get("editBox", "outline"))) !== -1 ? String(_get("editBox", "outline")) : "outline"
@@ -108,11 +108,11 @@ Scope {
             return 2;
         return Math.max(0, Math.min(10, Math.round(Number(v)) || 0));
     }
-    readonly property bool editStraighten: String(_get("editStraighten", true)) !== "false"
+    readonly property bool editStraighten: _bool("editStraighten", true)
     readonly property real editMarkerSize: Math.max(10, Number(_get("editMarkerSize", 28)) || 28)
     readonly property real editTextSize: Math.max(6, Number(_get("editTextSize", 20)) || 20)
-    readonly property bool editTextBackground: String(_get("editTextBackground", false)) === "true"
-    readonly property bool editShowBar: String(_get("editShowBar", true)) !== "false"
+    readonly property bool editTextBackground: _bool("editTextBackground", false)
+    readonly property bool editShowBar: _bool("editShowBar", true)
     readonly property string editFont: String(_get("editFont", "Atkinson Hyperlegible Next")) || "Atkinson Hyperlegible Next"
     // Colours offered in the colour panel ("#RRGGBB" or "#RRGGBBAA" strings)
     // The accent colour always comes first (and isn't listed twice)
@@ -128,7 +128,7 @@ Scope {
     readonly property string ocrPrompt: source.ocrPrompt || ""
     readonly property string ocrApiKeyEnv: source.ocrApiKeyEnv || ""
     readonly property string ocrTimeout: source.ocrTimeout !== undefined ? String(source.ocrTimeout) : ""
-    readonly property bool ocrTidy: String(_get("ocrTidy", true)) === "true"
+    readonly property bool ocrTidy: _bool("ocrTidy", true)
     readonly property string postSaveHook: source.hooksPostSaveHook || ""
     // [save] section. format: any format ImageMagick can write, or "ask".
     readonly property string saveFormat: String(_get("saveFormat", "jpeg"))
@@ -136,25 +136,25 @@ Scope {
     // clipboard: "image" (the picture), "path" (where the file is) or "none".
     // "link" and "text" come only from Upload and OCR, never from config.
     readonly property string saveClipboard: String(_get("saveClipboard", "image"))
-    readonly property bool saveStripMetadata: String(_get("saveStripMetadata", true)) === "true"
+    readonly property bool saveStripMetadata: _bool("saveStripMetadata", true)
     // [region] ratio: "free" or "W:H" (normalised in shell.qml)
     readonly property string regionRatio: String(_get("regionRatio", "free"))
     // [region] minSize: smallest dragged region in pixels, 0 = no limit
     // [region] clickCapture: a click without a drag captures the monitor
-    readonly property bool regionClickCapture: String(_get("regionClickCapture", false)) === "true"
+    readonly property bool regionClickCapture: _bool("regionClickCapture", false)
     // [region] sizeGradient: white/accent bands in the drag size label
-    readonly property bool regionSizeGradient: String(_get("regionSizeGradient", true)) !== "false"
+    readonly property bool regionSizeGradient: _bool("regionSizeGradient", true)
     // [region] sizeGradientSpeed: band speed multiplier (1 = 2.4 s a cycle)
     readonly property real regionSizeGradientSpeed: Number(_get("regionSizeGradientSpeed", 1)) > 0 ? Number(_get("regionSizeGradientSpeed", 1)) : 1
     // [region] sizeColor: colour of the size numbers
     readonly property color regionSizeColor: _get("regionSizeColor", "#ffffff")
     readonly property int regionMinSize: Math.max(0, Math.round(Number(_get("regionMinSize", 20))) || 0)
-    readonly property bool saveRandomName: String(_get("saveRandomName", false)) === "true"
+    readonly property bool saveRandomName: _bool("saveRandomName", false)
     // [search] engines: list of engine ids (see searchEngineList in shell.qml),
     // or one string separated by commas. Normalised in shell.qml.
     // [gui] hide: list of GUI items to remove (see hideableItems in shell.qml)
     // [upload] section; see config.toml. Empty url = Litterbox.
-    readonly property bool uploadEnabled: String(_get("uploadEnabled", false)) === "true"
+    readonly property bool uploadEnabled: _bool("uploadEnabled", false)
     readonly property string uploadExpiry: String(_get("uploadExpiry", "24h"))
     readonly property string uploadUrl: source.uploadUrl || ""
     readonly property string uploadFileField: source.uploadFileField || ""
@@ -163,7 +163,7 @@ Scope {
     readonly property string uploadResponse: source.uploadResponse || ""
     readonly property string uploadTimeout: source.uploadTimeout !== undefined ? String(source.uploadTimeout) : ""
     // [translate] section; see config.toml. Normalised in shell.qml.
-    readonly property bool translateEnabled: String(_get("translateEnabled", false)) === "true"
+    readonly property bool translateEnabled: _bool("translateEnabled", false)
     readonly property string translateSite: String(_get("translateSite", "google"))
     readonly property string translateLanguage: String(_get("translateLanguage", "en"))
     readonly property string guiBarPosition: {
@@ -172,7 +172,7 @@ Scope {
     }
     readonly property var guiHide: source.guiHide !== undefined ? source.guiHide : []
     readonly property var searchEngines: source.searchEngines !== undefined ? source.searchEngines : ["google"]
-    readonly property bool saveOptimise: String(_get("saveOptimise", true)) === "true"
+    readonly property bool saveOptimise: _bool("saveOptimise", true)
     // [upscale] section; see config.toml. mode is normalised in shell.qml.
     readonly property string upscaleMode: String(_get("upscaleMode", "off"))
     readonly property int upscaleMinEdge: Number(_get("upscaleMinEdge", 800)) || 800
@@ -282,6 +282,20 @@ Scope {
 
     function _color(key) {
         return _get(key, "transparent");
+    }
+
+    // A yes/no key: true or 1, false or 0 (quoted or not); anything else
+    // (or no value) gives the fallback
+    function _bool(key, fallback) {
+        const v = source[key];
+        if (v === undefined || v === null)
+            return fallback;
+        const s = String(v).trim().toLowerCase();
+        if (s === "true" || s === "1")
+            return true;
+        if (s === "false" || s === "0")
+            return false;
+        return fallback;
     }
 
     function _get(key, fallback) {

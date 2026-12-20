@@ -273,7 +273,7 @@ programs.qsshot.settings = {
 };
 ```
 
-Colours accept `#RRGGBB`, `#RRGGBBAA` (alpha last, as in CSS), `rgb(r, g, b)` and `rgba(r, g, b, a)`.
+Colours accept `#RRGGBB`, `#RRGGBBAA` (alpha last, as in CSS), `rgb(r, g, b)` and `rgba(r, g, b, a)`. Yes/no keys take `true` or `false`, or `1` or `0`.
 
 The behaviour options, with every value the text options take. Each key is in `config.toml` with a comment, and these names match it:
 

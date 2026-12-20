@@ -1,5 +1,6 @@
 # Colors in this file can be written as "#RRGGBB", "#RRGGBBAA" (alpha last,
 # as in CSS), "rgb(13, 17, 23)" or "rgba(13, 17, 23, 0.75)" (alpha 0 - 1).
+# Yes/no keys take true or false, or 1 or 0.
 
 # Main highlight color on the active tab
 accent = "#58a6ff"
