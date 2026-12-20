@@ -105,6 +105,7 @@ Scope {
         "arrowRound": chosenEditStyle.arrowRound ?? theme.editRoundShapes.indexOf("arrow") !== -1,
         "arrowOpen": chosenEditStyle.arrowOpen ?? theme.editArrowHead === "open",
         "lineRound": chosenEditStyle.lineRound ?? theme.editRoundShapes.indexOf("line") !== -1,
+        "brushRound": chosenEditStyle.brushRound ?? theme.editRoundShapes.indexOf("brush") !== -1,
         "boxRound": chosenEditStyle.boxRound ?? theme.editRoundShapes.indexOf("box") !== -1,
         "boxStyle": chosenEditStyle.boxStyle ?? theme.editBox,
         "textFill": chosenEditStyle.textFill ?? theme.editTextBackground,
@@ -1046,7 +1047,7 @@ Scope {
         return "#" + [c.r, c.g, c.b, c.a].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
     }
 
-    // A style pill or the colour panel changed `key` (colour, arrowRound, lineRound,
+    // A style pill or the colour panel changed `key` (colour, arrowRound, lineRound, brushRound,
     // arrowOpen, boxRound, boxStyle): new shapes get it, and so does the
     // shape picked with Select. newStep: one undo step (false while the
     // same colour drag goes on).
@@ -1100,6 +1101,8 @@ Scope {
         else if (op.t === "arrow" && key === "arrowRound")
             op.r = value;
         else if (op.t === "line" && key === "lineRound")
+            op.r = value;
+        else if (op.t === "brush" && key === "brushRound")
             op.r = value;
         else if (op.t === "arrow" && key === "arrowOpen")
             op.o = value;

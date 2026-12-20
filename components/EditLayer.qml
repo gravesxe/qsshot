@@ -38,7 +38,7 @@ Item {
     property bool canRedo: false
     // How new shapes look (shell.qml editStyle): colour "#rrggbbaa",
     // arrowRound, arrowOpen, lineRound, boxRound, boxStyle (outline, fill, blur)
-    property var style: ({ "colour": "#ff3b30ff", "arrowRound": false, "arrowOpen": false, "lineRound": false, "boxRound": false, "boxStyle": "outline" })
+    property var style: ({ "colour": "#ff3b30ff", "arrowRound": false, "arrowOpen": false, "lineRound": false, "brushRound": false, "boxRound": false, "boxStyle": "outline" })
     property real strokeWidth: 4
     // A rounded box's corner radius, and the blur strength, in pixels
     property real radius: 10
@@ -151,7 +151,7 @@ Item {
         const op = tool === "select" ? (group.length > 0 ? ops[group[0]] || null : selectedOp) : null;
         if (!op)
             return style;
-        return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline", "textFill": !!op.bc, "circleFill": op.f === "fill" };
+        return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "brushRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline", "textFill": !!op.bc, "circleFill": op.f === "fill" };
     }
     readonly property bool colourShown: optsType === "arrow" || optsType === "line" || optsType === "brush" || optsType === "text" || optsType === "marker" || optsType === "highlight" || optsType === "ellipse" || optsType === "group" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
     onColourShownChanged: {
@@ -294,7 +294,10 @@ Item {
     // A brush stroke from its points ([x, y] pairs, flattened as qss-edit
     // reads them)
     function brushOp(pts) {
-        return { t: "brush", p: smoothed(pts, editor.smoothPasses), c: editor.style.colour, s: editor.strokeWidth };
+        const op = { t: "brush", p: smoothed(pts, editor.smoothPasses), c: editor.style.colour, s: editor.strokeWidth };
+        if (editor.style.brushRound)
+            op.r = true;
+        return op;
     }
 
     // Hand jitter out of a stroke: each point moves to the mean of itself
@@ -341,7 +344,11 @@ Item {
 
     // The straight line a held stroke snaps to (round ends, like the brush)
     function straightOp(x1, y1, x2, y2) {
-        return { t: "line", x1: x1, y1: y1, x2: x2, y2: y2, c: editor.style.colour, s: editor.strokeWidth, r: true };
+        const op = { t: "line", x1: x1, y1: y1, x2: x2, y2: y2, c: editor.style.colour, s: editor.strokeWidth };
+        // Ends like the brush's
+        if (editor.style.brushRound)
+            op.r = true;
+        return op;
     }
 
     function distToSegment(px, py, x1, y1, x2, y2) {
@@ -752,8 +759,8 @@ Item {
                 strokeColor: shape.strokePath ? shape.col : "transparent"
                 strokeWidth: shape.sw
                 fillColor: "transparent"
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
+                capStyle: shape.rounded ? ShapePath.RoundCap : ShapePath.FlatCap
+                joinStyle: shape.rounded ? ShapePath.RoundJoin : ShapePath.BevelJoin
 
                 PathSvg {
                     path: shape.strokePath
@@ -1687,11 +1694,11 @@ Item {
 
             OptionPill {
                 theme: editor.theme
-                readonly property string key: ({ "arrow": "arrowRound", "line": "lineRound", "rect": "boxRound" })[editor.optsType] || ""
+                readonly property string key: ({ "arrow": "arrowRound", "line": "lineRound", "brush": "brushRound", "rect": "boxRound" })[editor.optsType] || ""
 
                 visible: key !== ""
                 label: "Round"
-                tip: ({ "arrow": "Round off the arrow head's corners.", "line": "Round off the line's ends.", "rect": "Round off the box's corners." })[editor.optsType] || ""
+                tip: ({ "arrow": "Round off the arrow head's corners.", "line": "Round off the line's ends.", "brush": "Round off the stroke's ends and bends.", "rect": "Round off the box's corners." })[editor.optsType] || ""
                 selected: key ? editor.shownStyle[key] : false
                 onClicked: {
                     editor.styleEdited(key, !selected, true);

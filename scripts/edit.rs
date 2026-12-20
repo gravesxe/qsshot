@@ -25,8 +25,9 @@
 //!             the first line's baseline is bl below the box's top + py,
 //!             lines are lh apart and start px in from the left. "bc": a
 //!             background box colour (left out = none), r its corner radius
-//!            {"t": "brush", "p": [x0, y0, x1, y1, ...], "c", "s"}
-//!             a freehand stroke through the points (smoothed, see brush_path)
+//!            {"t": "brush", "p": [x0, y0, x1, y1, ...], "c", "s", "r"?}
+//!             a freehand stroke through the points (smoothed, see brush_path);
+//!             round ends and joins with r, else flat ends and bevel joins
 //!            coordinates relative to the area's top-left corner; r, o, f
 //!            and b may be left out
 //! A blur box blurs the screenshot itself (not the shapes under it, which it
@@ -65,7 +66,7 @@ enum Op {
     /// Ellipse in the box x, y, w, h (any corner order), outline or filled
     Ellipse { x: f32, y: f32, w: f32, h: f32, color: Color, width: f32, fill: bool },
     Line { x1: f32, y1: f32, x2: f32, y2: f32, color: Color, width: f32, round: bool },
-    Brush { pts: Vec<Pt>, color: Color, width: f32 },
+    Brush { pts: Vec<Pt>, color: Color, width: f32, round: bool },
     Text(TextOp),
     /// Numbered marker: a filled circle (centre x, y, diameter d) with
     /// `n` in `text_color`, `size` px per em, centred by the digits' ink
@@ -250,7 +251,7 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
                 if nums.len() < 4 || nums.len() % 2 != 0 {
                     return Err("\"p\" needs two or more x, y pairs".into());
                 }
-                Op::Brush { pts: nums.chunks(2).map(|c| (c[0], c[1])).collect(), color, width }
+                Op::Brush { pts: nums.chunks(2).map(|c| (c[0], c[1])).collect(), color, width, round: opt_bool(op, "r") }
             }
             other => return Err(format!("unknown shape {other:?}")),
         });
@@ -595,9 +596,11 @@ fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
                     draw_marker(pixmap, font, (x * sx, y * sy), d * sw, n, (color, text_color), size * sw);
                 }
             }
-            Op::Brush { ref pts, color, width } => {
+            Op::Brush { ref pts, color, width, round } => {
                 let scaled: Vec<Pt> = pts.iter().map(|&(x, y)| (x * sx, y * sy)).collect();
-                let stroke = Stroke { width: width * sw, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
+                // Bevel, not miter, when flat: Qt and tiny-skia cut miters at different limits
+                let (line_cap, line_join) = if round { (LineCap::Round, LineJoin::Round) } else { (LineCap::Butt, LineJoin::Bevel) };
+                let stroke = Stroke { width: width * sw, line_cap, line_join, ..Stroke::default() };
                 if let Some(path) = brush_path(&scaled) {
                     pixmap.stroke_path(&path, &paint(color), &stroke, t, None);
                 }
@@ -922,13 +925,19 @@ mod tests {
         assert!(parse_doc(r##"{"w":10,"h":10,"ops":[{"t":"brush","p":[1,2,3],"c":"#ff0000","s":2}]}"##).is_err());
         assert!(parse_doc(r##"{"w":10,"h":10,"ops":[{"t":"brush","p":[1,2,"x",4],"c":"#ff0000","s":2}]}"##).is_err());
         // An L: along the top, then down the right side
-        let p = drawn(100, 100, r##"{"w":100,"h":100,"ops":[{"t":"brush","p":[10,20,50,20,90,20,90,50,90,80],"c":"#ff0000","s":4}]}"##);
+        let p = drawn(100, 100, r##"{"w":100,"h":100,"ops":[{"t":"brush","p":[10,20,50,20,90,20,90,50,90,80],"c":"#ff0000","s":4,"r":true}]}"##);
         assert_eq!(rgb(&p, 10, 20), RED); // starts at the first point
         assert_eq!(rgb(&p, 30, 20), RED);
         assert_eq!(rgb(&p, 90, 80), RED); // ends at the last point
         assert_eq!(rgb(&p, 90, 60), RED);
         assert_eq!(rgb(&p, 90, 21), WHITE); // the corner is cut by the curve
         assert_eq!(rgb(&p, 50, 50), WHITE);
+        assert_eq!(rgb(&p, 9, 20), RED); // round cap past the first point
+        // Flat ends without r: nothing past the first or last point
+        let flat = drawn(100, 100, r##"{"w":100,"h":100,"ops":[{"t":"brush","p":[10,20,50,20,90,20],"c":"#ff0000","s":4}]}"##);
+        assert_eq!(rgb(&flat, 30, 20), RED);
+        assert_eq!(rgb(&flat, 9, 20), WHITE);
+        assert_eq!(rgb(&flat, 90, 20), WHITE);
     }
 
     #[test]

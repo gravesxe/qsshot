@@ -84,7 +84,7 @@ Scope {
         const v = source.editRound;
         if (Array.isArray(v))
             return v.map((x) => String(x).trim().toLowerCase());
-        return String(v === undefined ? true : v).trim().toLowerCase() === "false" ? [] : ["arrow", "line", "box"];
+        return String(v === undefined ? true : v).trim().toLowerCase() === "false" ? [] : ["arrow", "line", "brush", "box"];
     }
     readonly property string editArrowHead: String(_get("editArrowHead", "filled")) === "open" ? "open" : "filled"
     readonly property string editBox: ["fill", "blur"].indexOf(String(_get("editBox", "outline"))) !== -1 ? String(_get("editBox", "outline")) : "outline"
