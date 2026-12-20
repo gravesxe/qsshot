@@ -431,6 +431,27 @@ Item {
             b.t += dy;
         if (h.includes("b"))
             b.b += dy;
+        // Shift on a corner: keep the shape's proportions, anchored at the
+        // opposite corner; the bigger of the two moves sets the size
+        if (editor.shiftHeld && h.length === 2) {
+            const ob = bounds(op), ow = ob.r - ob.l, oh = ob.b - ob.t;
+            if (ow > 0 && oh > 0) {
+                const ax = h.includes("l") ? b.r : b.l, ay = h.includes("t") ? b.b : b.t;
+                const mx = h.includes("l") ? b.l : b.r, my = h.includes("t") ? b.t : b.b;
+                const k = Math.max(Math.abs(mx - ax) / ow, Math.abs(my - ay) / oh);
+                // Each side keeps which way it points from the anchor (so a
+                // drag past it still flips the box)
+                const nx = ax + (mx - ax < 0 ? -1 : 1) * k * ow, ny = ay + (my - ay < 0 ? -1 : 1) * k * oh;
+                if (h.includes("l"))
+                    b.l = nx;
+                else
+                    b.r = nx;
+                if (h.includes("t"))
+                    b.t = ny;
+                else
+                    b.b = ny;
+            }
+        }
         if (o.t === "brush") {
             // Scale the stroke to the new box (it flips if edges cross)
             const ob = bounds(op);
