@@ -17,6 +17,7 @@ result-*
 
 # Personal notes
 ideas.md
+handoff.md
 
 # Rust build output
 /target
