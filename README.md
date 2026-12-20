@@ -81,6 +81,7 @@ With Edit on, the area you pick stays on screen instead of being captured. This 
 
 - Drag inside the area to draw. **Arrow** (`a`), **Line** (`l`), **Box** (`r` or `b`) and **Brush** (`d`, freehand) are on the toolbar under the area. Its size ("701 × 450") stays above the area while you draw.
 - **Text** (`t`): click inside the area and type. `enter` ends the text, `shift + enter` starts a new line, `esc` or a click elsewhere ends it too. Click a text with the Text tool to change it; delete all of it to remove it. **Fill** puts a translucent box behind it (dark behind light text, light behind dark).
+- **Marker** (`m`): click inside the area to place a numbered circle. The first is 1, then 2, 3 and on (one more than the highest number there, so after an undo the number is reused). Hold the button and drag to place it exactly. The number is black or white, whichever stands out on the colour. Select moves it; Colour is its only pill. The overlay's `m` (Metadata) is off while editing.
 - **Select** (`v`): drag a shape to move it, or drag one of its handles to resize it (an arrow's or a line's ends, a box's corners and sides, the corners and sides of the box around a brush stroke, which stretches the stroke). `delete` removes the picked shape. A shape is picked by its line, so you can reach shapes inside a box. Shapes stay separate until the capture.
 - Smaller pills under the toolbar change how the tool draws: **Colour**, **Round** (rounded corners, or round ends for a line), and **Open** (the arrow head as two lines) for Arrow, or **Fill** and **Blur** for Box. Brush has only Colour, Text has Colour and Fill. Select moves a text. A blur box blurs the screenshot under it instead of drawing lines, and covers shapes drawn before it. With Select, the pills show and change the picked shape.
 - **Colour** opens a panel: the palette (the accent colour first), a colour square, hue and opacity sliders, and a hex code (`#rrggbb` or `#rrggbbaa`; `enter` applies it and closes the panel, `esc` closes it).
@@ -103,6 +104,7 @@ box = "outline"       # or "fill", "blur"
 blur = 8              # how strong a blur box is, in pixels
 textSize = 20         # text size in pixels
 textBackground = false  # start text with Fill on
+markerSize = 28       # diameter of a numbered marker, in pixels
 font = "Atkinson Hyperlegible Next"  # any installed font (fontconfig name), drawn in bold
 showBar = true        # keep the bottom bar up while editing (it still steps aside when the area covers it)
 palette = ["#ff3b30", "#ffcc00", "#34c759", "#007aff", "#ffffff", "#000000"]

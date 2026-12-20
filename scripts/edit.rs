@@ -65,6 +65,9 @@ enum Op {
     Line { x1: f32, y1: f32, x2: f32, y2: f32, color: Color, width: f32, round: bool },
     Brush { pts: Vec<Pt>, color: Color, width: f32 },
     Text(TextOp),
+    /// Numbered marker: a filled circle (centre x, y, diameter d) with
+    /// `n` in `text_color`, `size` px per em, centred by the digits' ink
+    Marker { x: f32, y: f32, d: f32, n: u32, color: Color, text_color: Color, size: f32 },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -144,7 +147,7 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
             .and_then(parse_color)
             .ok_or("missing or bad colour \"c\"")?;
         // Text has no line width
-        let width = if op.get("t").and_then(Value::as_str) == Some("text") { 1.0 } else { num(op, "s")?.max(0.5) };
+        let width = if matches!(op.get("t").and_then(Value::as_str), Some("text" | "marker")) { 1.0 } else { num(op, "s")?.max(0.5) };
         ops.push(match op.get("t").and_then(Value::as_str) {
             Some("arrow") => Op::Arrow {
                 x1: num(op, "x1")?,
@@ -199,6 +202,15 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
                 },
                 radius: opt_num(op, "r")?.max(0.0),
             }),
+            Some("marker") => Op::Marker {
+                x: num(op, "x")?,
+                y: num(op, "y")?,
+                d: num(op, "d")?.max(1.0),
+                n: op.get("n").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).ok_or("missing or bad number \"n\"")?,
+                color,
+                text_color: op.get("tc").and_then(Value::as_str).and_then(parse_color).ok_or("missing or bad colour \"tc\"")?,
+                size: num(op, "size")?.max(1.0),
+            },
             Some("brush") => {
                 let nums = op
                     .get("p")
@@ -407,6 +419,60 @@ fn draw_text(pixmap: &mut Pixmap, font: &FontVec, op: &TextOp) {
     }
 }
 
+/// Draw a numbered marker (already scaled to the image): the circle, then
+/// the number with its ink box centred on the circle's centre, as the
+/// overlay does with tightBoundingRect.
+fn draw_marker(pixmap: &mut Pixmap, font: &FontVec, (x, y): Pt, d: f32, n: u32, (color, text_color): (Color, Color), size: f32) {
+    let t = Transform::identity();
+    if let Some(path) = PathBuilder::from_circle(x, y, d / 2.0) {
+        pixmap.fill_path(&path, &paint(color), FillRule::Winding, t, None);
+    }
+    let em = font.units_per_em().unwrap_or(1000.0);
+    let scale = PxScale::from(size * font.height_unscaled() / em);
+    let scaled = font.as_scaled(scale);
+    // Lay the digits out at the origin, find their ink box, then shift
+    let mut placed = Vec::new();
+    let (mut caret, mut prev) = (0.0, None);
+    for c in n.to_string().chars() {
+        let id = font.glyph_id(c);
+        if let Some(p) = prev {
+            caret += scaled.kern(p, id);
+        }
+        placed.push((id, caret));
+        caret += scaled.h_advance(id);
+        prev = Some(id);
+    }
+    let ink = placed
+        .iter()
+        .filter_map(|&(id, cx)| font.outline(id).map(|o| (o.bounds, cx)))
+        .map(|(b, cx)| {
+            // Unscaled outline bounds, y up; to pixels, y down
+            let k = scaled.scale().y / font.height_unscaled();
+            let kx = scaled.scale().x / font.height_unscaled();
+            (cx + b.min.x * kx, -b.max.y * k, cx + b.max.x * kx, -b.min.y * k)
+        })
+        .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)));
+    let Some((l, tp, r, b)) = ink else { return };
+    let (dx, dy) = (x - (l + r) / 2.0, y - (tp + b) / 2.0);
+    let (pw, ph) = (pixmap.width() as usize, pixmap.height() as usize);
+    let Some(mut mask) = Mask::new(pw as u32, ph as u32) else { return };
+    let data = mask.data_mut();
+    for (id, cx) in placed {
+        let Some(outlined) = font.outline_glyph(id.with_scale_and_position(scale, point(cx + dx, dy))) else { continue };
+        let bb = outlined.px_bounds();
+        outlined.draw(|gx, gy, cov| {
+            let (px, py) = (bb.min.x as i64 + gx as i64, bb.min.y as i64 + gy as i64);
+            if px >= 0 && py >= 0 && (px as usize) < pw && (py as usize) < ph {
+                let k = py as usize * pw + px as usize;
+                data[k] = data[k].max((cov.clamp(0.0, 1.0) * 255.0).round() as u8);
+            }
+        });
+    }
+    if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, pw as f32, ph as f32) {
+        pixmap.fill_rect(rect, &paint(text_color), t, Some(&mask));
+    }
+}
+
 fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
     let sx = pixmap.width() as f32 / doc.w;
     let sy = pixmap.height() as f32 / doc.h;
@@ -414,7 +480,7 @@ fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
     let sw = (sx + sy) / 2.0;
     let t = Transform::identity();
     // Blur boxes blur the screenshot as captured, not the shapes
-    let font = if doc.ops.iter().any(|op| matches!(op, Op::Text(_))) { Some(find_font(&doc.font)?) } else { None };
+    let font = if doc.ops.iter().any(|op| matches!(op, Op::Text(_) | Op::Marker { .. })) { Some(find_font(&doc.font)?) } else { None };
     let original = doc
         .ops
         .iter()
@@ -483,6 +549,11 @@ fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
                         ..op.clone()
                     };
                     draw_text(pixmap, font, &scaled);
+                }
+            }
+            Op::Marker { x, y, d, n, color, text_color, size } => {
+                if let Some(font) = &font {
+                    draw_marker(pixmap, font, (x * sx, y * sy), d * sw, n, (color, text_color), size * sw);
                 }
             }
             Op::Brush { ref pts, color, width } => {
@@ -754,6 +825,22 @@ mod tests {
         assert!(red_in(32, 43));
         assert!(!red_in(46, 60));
         assert!(parse_doc(r##"{"w":1,"h":1,"ops":[{"t":"text","x":0,"y":0,"w":1,"h":1,"c":"#fff000","size":3,"bl":2,"lh":3}]}"##).is_err());
+    }
+
+    #[test]
+    fn marker_circle_and_number() {
+        if let Err(e) = find_font(DEFAULT_FONT) {
+            eprintln!("skipped: {e}");
+            return;
+        }
+        let doc = r##"{"w":100,"h":100,"ops":[{"t":"marker","x":50,"y":50,"d":40,"n":7,"c":"#ff0000","tc":"#ffffff","size":22}]}"##;
+        let p = drawn(100, 100, doc);
+        assert_eq!(rgb(&p, 50, 33), RED); // inside the circle, above the digit
+        assert_eq!(rgb(&p, 50, 75), WHITE); // outside it
+        assert_eq!(rgb(&p, 25, 25), WHITE); // the circle's corner is cut
+        // The digit is white ink near the centre
+        assert!((40..60).any(|x| (40..60).any(|y| rgb(&p, x, y) == WHITE)));
+        assert!(parse_doc(r##"{"w":1,"h":1,"ops":[{"t":"marker","x":0,"y":0,"d":4,"c":"#ff0000","tc":"#fff","size":3}]}"##).is_err());
     }
 
     #[test]

@@ -67,6 +67,10 @@ Item {
     property var typing: null
     property real textSize: 20
     property string textFont: "Atkinson Hyperlegible Next"
+    // Numbered marker: circle diameter in px ([edit] markerSize)
+    property real markerSize: 28
+    // The next marker's number: one more than the highest one there
+    readonly property int nextMarker: ops.reduce((n, op) => op.t === "marker" ? Math.max(n, op.n) : n, 0) + 1
     // The typed text as an op, measured like the preview draws it
     readonly property var typingOp: typing ? textOp(typing, measurer.contentWidth, measurer.contentHeight, measurer.baselineOffset, Math.max(1, measurer.lineCount)) : null
     onTypingOpChanged: {
@@ -109,7 +113,7 @@ Item {
 
     // Which shape the option pills are for: the tool's, or with Select the
     // picked shape's ("" = none)
-    readonly property string optsType: typing ? "text" : tool === "select" ? (selectedOp ? selectedOp.t : "") : (["arrow", "line", "rect", "brush", "text"].indexOf(tool) !== -1 ? tool : "")
+    readonly property string optsType: typing ? "text" : tool === "select" ? (selectedOp ? selectedOp.t : "") : (["arrow", "line", "rect", "brush", "text", "marker"].indexOf(tool) !== -1 ? tool : "")
     // The options the pills show: the picked shape's, else the tool's
     readonly property var shownStyle: {
         if (typing)
@@ -119,7 +123,7 @@ Item {
             return style;
         return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline", "textFill": !!op.bc };
     }
-    readonly property bool colourShown: optsType === "arrow" || optsType === "line" || optsType === "brush" || optsType === "text" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
+    readonly property bool colourShown: optsType === "arrow" || optsType === "line" || optsType === "brush" || optsType === "text" || optsType === "marker" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
     onColourShownChanged: {
         if (!colourShown && colourOpen)
             colourToggled(false);
@@ -127,6 +131,8 @@ Item {
 
     function makeOp(x1, y1, x2, y2) {
         const st = editor.style, c = st.colour, s = editor.strokeWidth;
+        if (editor.tool === "marker")
+            return markerOp(x2, y2, editor.nextMarker, c);
         if (editor.tool === "rect") {
             const op = { t: "rect", x: x1, y: y1, w: x2 - x1, h: y2 - y1, c: c, s: s };
             if (st.boxRound)
@@ -149,6 +155,19 @@ Item {
         if (st.arrowOpen)
             op.o = true;
         return op;
+    }
+
+    // A numbered marker centred on (x, y). The number shrinks as it grows
+    // longer, so it stays inside the circle; it is black or white, whichever
+    // stands out on the colour (hqf-edit draws it from these fields).
+    function markerOp(x, y, n, c) {
+        const d = editor.markerSize;
+        return { t: "marker", x: x, y: y, d: d, n: n, c: c, tc: markerInk(c), size: Math.round(d * (n < 10 ? 0.55 : n < 100 ? 0.48 : 0.36)) };
+    }
+
+    function markerInk(hex) {
+        const n = (i) => parseInt(hex.substr(i, 2), 16) / 255;
+        return 0.2126 * n(1) + 0.7152 * n(3) + 0.0722 * n(5) > 0.5 ? "#000000ff" : "#ffffffff";
     }
 
     // "#rrggbb[aa]" to a colour
@@ -213,6 +232,8 @@ Item {
 
     // A box's edges, whatever way it was dragged (a brush stroke: its points')
     function bounds(op) {
+        if (op.t === "marker")
+            return { l: op.x - op.d / 2, t: op.y - op.d / 2, r: op.x + op.d / 2, b: op.y + op.d / 2 };
         if (op.t === "brush") {
             const b = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
             for (let i = 0; i < op.p.length; i += 2) {
@@ -231,8 +252,11 @@ Item {
     function hitShape(x, y) {
         for (let i = editor.ops.length - 1; i >= 0; i--) {
             const op = editor.ops[i];
-            const tol = 7 + op.s / 2;
-            if (op.t === "text") {
+            const tol = 7 + (op.s || 0) / 2;
+            if (op.t === "marker") {
+                if (Math.hypot(x - op.x, y - op.y) <= op.d / 2 + 4)
+                    return i;
+            } else if (op.t === "text") {
                 if (x >= op.x - 4 && x <= op.x + op.w + 4 && y >= op.y - 4 && y <= op.y + op.h + 4)
                     return i;
             } else if (editor.isSegment(op)) {
@@ -260,7 +284,7 @@ Item {
 
     // Resize handles: an arrow's two ends, a box's corners and edge middles
     function handles(op) {
-        if (!op || op.t === "text")
+        if (!op || op.t === "text" || op.t === "marker")
             return [];
         if (editor.isSegment(op))
             return [{ id: "p1", x: op.x1, y: op.y1 }, { id: "p2", x: op.x2, y: op.y2 }];
@@ -344,6 +368,8 @@ Item {
 
     // Too small to mean anything (a click): not kept
     function tooSmall(op) {
+        if (op.t === "marker")
+            return false;
         if (op.t === "brush") {
             let len = 0;
             for (let k = 0; k + 3 < op.p.length; k += 2)
@@ -431,6 +457,7 @@ Item {
         readonly property bool isBrush: op !== null && op.t === "brush"
         readonly property bool isLine: op !== null && op.t === "line"
         readonly property bool isText: op !== null && op.t === "text"
+        readonly property bool isMarker: op !== null && op.t === "marker"
         property string fontFamily: "sans-serif"
         readonly property string strokePath: isBrush ? shape.brushPath(op.p) : ""
         readonly property bool isRect: op !== null && op.t === "rect"
@@ -564,6 +591,37 @@ Item {
             font.weight: Font.Bold
         }
 
+        // Numbered marker: the circle, then the number centred by its ink
+        // (tightBoundingRect), the way hqf-edit centres it
+        Rectangle {
+            visible: shape.isMarker
+            x: shape.isMarker ? shape.op.x - shape.op.d / 2 : 0
+            y: shape.isMarker ? shape.op.y - shape.op.d / 2 : 0
+            width: shape.isMarker ? shape.op.d : 0
+            height: width
+            radius: width / 2
+            color: shape.col
+            antialiasing: true
+        }
+
+        Text {
+            id: markerNum
+
+            readonly property rect ink: markerFm.tightBoundingRect(text)
+            property FontMetrics markerFm: FontMetrics {
+                font: markerNum.font
+            }
+
+            visible: shape.isMarker
+            text: shape.isMarker ? String(shape.op.n) : ""
+            color: shape.isMarker ? shape.qcolor(shape.op.tc) : "transparent"
+            font.family: shape.fontFamily
+            font.pixelSize: shape.isMarker ? shape.op.size : 12
+            font.weight: Font.Bold
+            x: shape.isMarker ? shape.op.x - ink.x - ink.width / 2 : 0
+            y: shape.isMarker ? shape.op.y - baselineOffset - ink.y - ink.height / 2 : 0
+        }
+
         // Blur box: the frozen screen under it, blurred (hqf-edit blurs the
         // captured image the same way). It reads a margin around the box,
         // so its edges don't fade.
@@ -666,6 +724,7 @@ Item {
         Annotation {
             op: editor.current
             visible: editor.current !== null
+            fontFamily: editor.textFont
             backdrop: editor.backdrop
             originX: editor.ax
             originY: editor.ay
@@ -695,7 +754,7 @@ Item {
                 fillColor: "transparent"
 
                 PathRectangle {
-                    readonly property real pad: editor.selectedOp ? editor.selectedOp.s / 2 + 3 : 0
+                    readonly property real pad: editor.selectedOp ? (editor.selectedOp.s || 0) / 2 + 3 : 0
                     x: selBox.b ? selBox.b.l - pad : 0
                     y: selBox.b ? selBox.b.t - pad : 0
                     width: selBox.b ? selBox.b.r - selBox.b.l + 2 * pad : 0
@@ -1053,6 +1112,16 @@ Item {
                 tip: "Click inside the area to type, or click a text to change it. Enter ends it, Shift+Enter starts a new line."
                 selected: editor.tool === "text"
                 onClicked: editor.toolPicked("text")
+            }
+
+            ToolButton {
+                theme: editor.theme
+                label: "Marker"
+                icon: "edit-marker"
+                key: "M"
+                tip: "Click inside the area to place a numbered circle: 1, 2, 3 and on. Drag to place it exactly."
+                selected: editor.tool === "marker"
+                onClicked: editor.toolPicked("marker")
             }
 
             ToolButton {

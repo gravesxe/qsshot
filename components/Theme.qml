@@ -80,6 +80,7 @@ Scope {
     readonly property real editRadius: Math.max(0, Number(_get("editRadius", 10)) || 0)
     readonly property real editBlur: Math.max(1, Number(_get("editBlur", 8)) || 8)
     // Text tool: size in pixels, background box on, font (fontconfig name)
+    readonly property real editMarkerSize: Math.max(10, Number(_get("editMarkerSize", 28)) || 28)
     readonly property real editTextSize: Math.max(6, Number(_get("editTextSize", 20)) || 20)
     readonly property bool editTextBackground: String(_get("editTextBackground", false)) === "true"
     readonly property bool editShowBar: String(_get("editShowBar", true)) !== "false"

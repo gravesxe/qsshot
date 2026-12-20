@@ -60,7 +60,8 @@ Scope {
     property var editArea: null
     // Shapes in area coordinates ({t: "arrow", x1, y1, x2, y2, c, s, r, o}
     // or {t: "rect", x, y, w, h, c, s, r, f, b} or {t: "brush", p: [x, y,
-    // ...], c, s} or {t: "line", x1, y1, x2, y2, c, s, r}; see scripts/edit.rs),
+    // ...], c, s} or {t: "line", x1, y1, x2, y2, c, s, r} or {t: "marker", x,
+    // y, d, n, c, tc, size}; see scripts/edit.rs),
     // newest on top. Undo keeps whole lists: editPast before each change,
     // editFuture the undone ones.
     property var editOps: []
@@ -1035,6 +1036,9 @@ Scope {
             return ;
         if (key === "colour" && op.t === "text" && op.bc)
             op.bc = textBackground(op.c);
+        // A marker's number stays black or white, whichever stands out
+        if (key === "colour" && op.t === "marker")
+            op.tc = textBackground(op.c) === "#000000a0" ? "#000000ff" : "#ffffffff";
         if (newStep)
             pushEditHistory();
         setEditOp(i, op);
@@ -2382,6 +2386,12 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
             }
 
             Shortcut {
+                sequence: "m"
+                enabled: root.editing && !root.picking
+                onActivated: root.editTool = "marker"
+            }
+
+            Shortcut {
                 sequence: "l"
                 enabled: root.editing && !root.picking
                 onActivated: root.editTool = "line"
@@ -2541,7 +2551,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 
             Shortcut {
                 sequence: "m"
-                enabled: !root.capturing && !root.picking && root.shown("metadata")
+                // The editor's Marker key wins while editing
+                enabled: !root.capturing && !root.picking && !root.editing && root.shown("metadata")
                 onActivated: root.toggleStrip()
             }
 
@@ -2641,6 +2652,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 typing: root.editTyping
                 textSize: overlay.themeRef.editTextSize
                 textFont: overlay.themeRef.editFont
+                markerSize: overlay.themeRef.editMarkerSize
                 style: root.editStyle
                 strokeWidth: overlay.themeRef.editWidth
                 radius: overlay.themeRef.editRadius
