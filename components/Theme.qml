@@ -60,7 +60,7 @@ Scope {
     readonly property bool animations: _get("animations", true)
     // Still of each screen under the overlay (see FreezeScreen)
     readonly property bool freeze: String(_get("freeze", true)) !== "false"
-    // Mouse cursor in the screenshot (hidden by default; see hqf_cursor_hide)
+    // Mouse cursor in the screenshot (hidden by default; see qss_cursor_hide)
     readonly property bool cursor: String(_get("cursor", false)) === "true"
     // "builtin" (draw on the overlay), "satty" or "gradia"
     readonly property string annotationTool: _get("annotationTool", "builtin")
@@ -121,7 +121,7 @@ Scope {
         const acc = "#" + [accent.r, accent.g, accent.b].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
         return [acc].concat(list.filter((c) => c.toLowerCase().substr(0, 7) !== acc || (c.length > 7 && c.toLowerCase().substr(7) !== "ff")));
     }
-    // [ocr] section; see config.toml. Empty = hqf-ocr default.
+    // [ocr] section; see config.toml. Empty = qss-ocr default.
     readonly property string ocrProvider: source.ocrProvider || ""
     readonly property string ocrEndpoint: source.ocrEndpoint || ""
     readonly property string ocrModel: source.ocrModel || ""

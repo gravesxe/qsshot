@@ -17,13 +17,19 @@ import "components"
 Scope {
     id: root
 
+    // A per-run setting from QSS_NAME, or its old HQF_NAME (before the
+    // rename); old keybinds keep working.
+    function qssEnv(name) {
+        return Quickshell.env("QSS_" + name) || Quickshell.env("HQF_" + name);
+    }
+
     property var hyprlandMonitor: Hyprland.focusedMonitor
     property string activeScreenName: hyprlandMonitor ? hyprlandMonitor.name : (Quickshell.screens.length > 0 ? Quickshell.screens[0].name : "")
-    property string mode: ["region", "window"].indexOf(Quickshell.env("HQF_MODE")) !== -1 ? Quickshell.env("HQF_MODE") : "region"
-    // HQF_MODE=screen|allCombined|allSeparate captures straight away, with no
-    // click needed. Any actions from HQF_ACTION still apply. The overlay opens
+    property string mode: ["region", "window"].indexOf(root.qssEnv("MODE")) !== -1 ? root.qssEnv("MODE") : "region"
+    // QSS_MODE=screen|allCombined|allSeparate captures straight away, with no
+    // click needed. Any actions from QSS_ACTION still apply. The overlay opens
     // in region mode underneath, which is never seen.
-    readonly property string instantCapture: ["screen", "allCombined", "allSeparate"].indexOf(Quickshell.env("HQF_MODE")) !== -1 ? Quickshell.env("HQF_MODE") : ""
+    readonly property string instantCapture: ["screen", "allCombined", "allSeparate"].indexOf(root.qssEnv("MODE")) !== -1 ? root.qssEnv("MODE") : ""
     property bool instantFired: false
     // GUI items [gui] hide can remove (with their keys). Region, Window, Edit
     // and Temp always stay. Command-line flags still work for hidden ones.
@@ -43,15 +49,15 @@ Scope {
     readonly property var modes: ["lens", "edit", "region", "window", "temp", "share", "upload", "ocr", "translate"].filter((m) => shown(m))
     // One-shot capture buttons shown in the ControlBar (after "window").
     readonly property var actions: [["screen", "screen"], ["allCombined", "all"], ["allSeparate", "all-separate"]].filter((a) => shown(a[1])).map((a) => a[0])
-    // HQF_ACTION accepts one action or several separated by commas, "+" or
-    // spaces, e.g. HQF_ACTION=edit,temp or HQF_ACTION="edit temp share".
-    readonly property var envActions: String(Quickshell.env("HQF_ACTION") || "").toLowerCase().split(/[\s,+]+/).filter((a) => a.length > 0)
+    // QSS_ACTION accepts one action or several separated by commas, "+" or
+    // spaces, e.g. QSS_ACTION=edit,temp or QSS_ACTION="edit temp share".
+    readonly property var envActions: String(root.qssEnv("ACTION") || "").toLowerCase().split(/[\s,+]+/).filter((a) => a.length > 0)
     property bool tempActive: envActions.indexOf("temp") !== -1
     property bool editActive: envActions.indexOf("edit") !== -1
     // Built-in editor (annotationTool = "builtin"): with Edit on, the picked
     // area stays up to draw on (components/EditLayer.qml). Drawing inside it
     // adds a shape, a drag outside picks a new area, Enter captures.
-    // hqf-edit (scripts/edit.rs) burns the shapes in after capture and
+    // qss-edit (scripts/edit.rs) burns the shapes in after capture and
     // upscale. Shapes belong to one area and are never kept between runs.
     readonly property bool inlineEdit: editActive && theme.annotationTool !== "satty" && theme.annotationTool !== "gradia"
     property bool editing: false
@@ -165,15 +171,15 @@ Scope {
         return "en";
     }
     // Upload to a temporary public host ([upload] in config.toml; Litterbox
-    // by default). Off unless HQF_ACTION has "upload" or [upload] enabled.
+    // by default). Off unless QSS_ACTION has "upload" or [upload] enabled.
     property bool uploadActive: envActions.indexOf("upload") !== -1 || theme.uploadEnabled
-    // Aspect ratio for region drags: "free" or "W:H". Default: HQF_RATIO
+    // Aspect ratio for region drags: "free" or "W:H". Default: QSS_RATIO
     // (--ratio) > [region] ratio. The Ratio button (or shift + R) picks one
     // for this screenshot only. Any W:H works from config; the picker
     // holds the common ones.
     readonly property var ratioPresets: ["free", "1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16", "4:5"]
     readonly property int ratioColumns: 5
-    readonly property string configuredRatio: normaliseRatio(Quickshell.env("HQF_RATIO") || theme.regionRatio)
+    readonly property string configuredRatio: normaliseRatio(root.qssEnv("RATIO") || theme.regionRatio)
     property string chosenRatio: ""
     readonly property string regionRatio: chosenRatio || configuredRatio
     // [width, height] in lowest terms, or [0, 0] for free
@@ -192,16 +198,16 @@ Scope {
     }
     property bool ratioPicking: false
     property int ratioIndex: 0
-    // How long the link lives: HQF_EXPIRY (--expiry) > [upload] expiry (24h).
+    // How long the link lives: QSS_EXPIRY (--expiry) > [upload] expiry (24h).
     // The Keep button (shown while Upload is on) cycles it for this screenshot.
     readonly property var expiryChoices: ["1h", "12h", "24h", "72h"]
-    readonly property string configuredExpiry: normaliseExpiry(Quickshell.env("HQF_EXPIRY") || theme.uploadExpiry)
+    readonly property string configuredExpiry: normaliseExpiry(root.qssEnv("EXPIRY") || theme.uploadExpiry)
     property string chosenExpiry: ""
     readonly property string uploadExpiry: chosenExpiry || configuredExpiry
     // File type: an ImageMagick coder name (PNG, JPEG, WEBP, ...) or ASK.
-    // Default for every run: HQF_FORMAT (--format) > [save] format in
+    // Default for every run: QSS_FORMAT (--format) > [save] format in
     // config.toml (JPEG if unset). Nothing is remembered between runs.
-    readonly property string configuredFormat: normaliseFormat(Quickshell.env("HQF_FORMAT") || theme.saveFormat)
+    readonly property string configuredFormat: normaliseFormat(root.qssEnv("FORMAT") || theme.saveFormat)
     readonly property bool askFormat: configuredFormat === "ASK"
     // Picked for this screenshot (button above the bar, or F). Each run is
     // one screenshot, so the next run starts from the default again.
@@ -210,13 +216,13 @@ Scope {
     // What goes on the clipboard: "image" (default), "path" (the file's path
     // as text), "link" (the upload's link; only with Upload on), "text"
     // (OCR's text; only with OCR on) or "none" (save only). Default:
-    // HQF_CLIPBOARD (--clipboard) > [save] clipboard.
+    // QSS_CLIPBOARD (--clipboard) > [save] clipboard.
     // The Clipboard button (or C) cycles it for this screenshot only.
     // Turning Upload on switches it to "link", OCR to "text" (OCR wins when
     // both are on from the start). "none" is not allowed with
     // Temp (nothing would be kept at all) or Lens (image search pastes the
     // image): turning either on switches it to "image".
-    readonly property string configuredClipboard: normaliseClipboard(Quickshell.env("HQF_CLIPBOARD") || theme.saveClipboard)
+    readonly property string configuredClipboard: normaliseClipboard(root.qssEnv("CLIPBOARD") || theme.saveClipboard)
     property string chosenClipboard: ""
     readonly property string clipboardMode: {
         // OCR defaults to Text, Upload to Link, also when on from the start
@@ -226,38 +232,38 @@ Scope {
         return m === "none" && (tempActive || lensActive) ? "image" : m;
     }
     // Strip metadata (EXIF, XMP, comments, dates) from what is saved, copied,
-    // shared and pasted into image search. Default: HQF_METADATA (--metadata) > [save]
+    // shared and pasted into image search. Default: QSS_METADATA (--metadata) > [save]
     // stripMetadata (true). The Metadata button (or M) flips it for this
     // screenshot only.
     readonly property bool configuredStrip: {
-        const e = String(Quickshell.env("HQF_METADATA") || "").trim().toLowerCase();
+        const e = String(root.qssEnv("METADATA") || "").trim().toLowerCase();
         return e === "strip" ? true : e === "keep" ? false : theme.saveStripMetadata;
     }
     property string chosenStrip: ""
     readonly property bool stripMetadata: chosenStrip ? chosenStrip === "strip" : configuredStrip
-    // Mouse cursor in the screenshot. Default: HQF_CURSOR (--cursor) >
+    // Mouse cursor in the screenshot. Default: QSS_CURSOR (--cursor) >
     // cursor in config.toml (false). The Cursor button (or P) flips it for
     // this screenshot only.
     readonly property bool configuredCursor: {
-        const e = String(Quickshell.env("HQF_CURSOR") || "").trim().toLowerCase();
+        const e = String(root.qssEnv("CURSOR") || "").trim().toLowerCase();
         return e === "show" ? true : e === "hide" ? false : theme.cursor;
     }
     property string chosenCursor: ""
-    // Gradient in the region size label: HQF_SIZE_GRADIENT (--size-gradient
+    // Gradient in the region size label: QSS_SIZE_GRADIENT (--size-gradient
     // on|off) > [region] sizeGradient
     readonly property bool sizeGradient: {
-        const e = String(Quickshell.env("HQF_SIZE_GRADIENT") || "").trim().toLowerCase();
+        const e = String(root.qssEnv("SIZE_GRADIENT") || "").trim().toLowerCase();
         return e === "on" ? true : e === "off" ? false : theme.regionSizeGradient;
     }
-    // Band speed: HQF_SIZE_GRADIENT_SPEED (--size-gradient-speed) >
+    // Band speed: QSS_SIZE_GRADIENT_SPEED (--size-gradient-speed) >
     // [region] sizeGradientSpeed; 1 = one cycle every 2.4 s
     readonly property real sizeGradientSpeed: {
-        const e = Number(Quickshell.env("HQF_SIZE_GRADIENT_SPEED") || "");
+        const e = Number(root.qssEnv("SIZE_GRADIENT_SPEED") || "");
         return e > 0 ? e : theme.regionSizeGradientSpeed;
     }
-    // Where the bar sits: HQF_BAR (--bar) > [gui] barPosition (bottom)
+    // Where the bar sits: QSS_BAR (--bar) > [gui] barPosition (bottom)
     readonly property string barPosition: {
-        const e = String(Quickshell.env("HQF_BAR") || "").trim().toLowerCase();
+        const e = String(root.qssEnv("BAR") || "").trim().toLowerCase();
         return ["top", "bottom", "left", "right"].indexOf(e) >= 0 ? e : theme.guiBarPosition;
     }
     readonly property bool barVertical: barPosition === "left" || barPosition === "right"
@@ -265,22 +271,22 @@ Scope {
     readonly property string tipSide: ({ "bottom": "above", "top": "below", "left": "right", "right": "left" })[barPosition]
     readonly property bool showCursor: chosenCursor ? chosenCursor === "show" : configuredCursor
     // Random file name (saved file, the file on the clipboard, a kept path)
-    // instead of screenshot-<date>. Default: HQF_NAME (--name) > [save]
+    // instead of screenshot-<date>. Default: QSS_NAME (--name) > [save]
     // randomName (false). The Name button (or N) flips it for this
     // screenshot only.
     readonly property bool configuredRandomName: {
-        const e = String(Quickshell.env("HQF_NAME") || "").trim().toLowerCase();
+        const e = String(root.qssEnv("NAME") || "").trim().toLowerCase();
         return e === "random" ? true : e === "date" ? false : theme.saveRandomName;
     }
     property string chosenName: ""
     readonly property bool randomName: chosenName ? chosenName === "random" : configuredRandomName
     // AI upscale with upscayl-bin: "off", "auto" (short side under
-    // [upscale] minEdge) or "always". Default: HQF_UPSCALE (--upscale) >
+    // [upscale] minEdge) or "always". Default: QSS_UPSCALE (--upscale) >
     // [upscale] mode. The Upscale button (or X) cycles it for this
     // screenshot only.
     readonly property var upscaleChoices: ["off", "auto", "always"]
     readonly property string configuredUpscale: {
-        for (const v of [Quickshell.env("HQF_UPSCALE"), theme.upscaleMode]) {
+        for (const v of [root.qssEnv("UPSCALE"), theme.upscaleMode]) {
             const e = String(v || "").trim().toLowerCase();
             if (upscaleChoices.indexOf(e) !== -1)
                 return e;
@@ -328,8 +334,8 @@ Scope {
         { "id": "sogou", "name": "Sogou", "url": "https://pic.sogou.com/", "note": "camera icon, then Ctrl+V", "byUrl": "https://pic.sogou.com/ris?query={url}" },
         { "id": "shutterstock", "name": "Shutterstock", "url": "https://www.shutterstock.com/", "note": "Search by image, then Ctrl+V" }
     ]
-    // Default: HQF_ENGINES (--engines) > [search] engines (["google"]).
-    readonly property var configuredEngines: normaliseEngines(Quickshell.env("HQF_ENGINES") || theme.searchEngines)
+    // Default: QSS_ENGINES (--engines) > [search] engines (["google"]).
+    readonly property var configuredEngines: normaliseEngines(root.qssEnv("ENGINES") || theme.searchEngines)
     // Picked for this screenshot in the engine picker (null = default)
     property var chosenEngines: null
     readonly property var searchEngines: chosenEngines || configuredEngines
@@ -769,12 +775,12 @@ Scope {
     //            with the extension of root.saveFormat (set by startCapture)
     //   focused: the image that goes to the clipboard, Lens and OCR
     // Steps, per produced image:
-    //   1 capture  into the scratch dir as "$hqf_dir/<i>.png" (every image first: one frozen moment)
+    //   1 capture  into the scratch dir as "$qss_dir/<i>.png" (every image first: one frozen moment)
     //     upscale  upscayl-bin, in place, if [upscale] mode asks (auto: small images only)
     //   2 edit     satty, one image at a time; keeps what the user saved or copied, Escape drops the image
     //   3 copy     focused image to the clipboard, in root.saveFormat
     //   4 save     to ~/Pictures/Screenshots in root.saveFormat, unless temp
-    //              (both convert with ImageMagick once, via hqf_conv)
+    //              (both convert with ImageMagick once, via qss_conv)
     //   5 share    KDE Connect
     //   6 lens     focused image only
     //   7 ocr      focused image only (copies its text in Text mode)
@@ -791,87 +797,87 @@ Scope {
                 break;
             }
         }
-        const s = [root.ocrFn + root.translateFn + root.lensFn + root.uploadFn + root.cursorFns + root.pipelineFns + root.scratchDirCmd, `hqf_focus=${focus}; hqf_pics=${shellEscape(dir)}; hqf_lens_hold=${root.lensActive && (root.copyText || root.copyPath || root.copyLink) ? 1 : ""}; hqf_ocr_copy=${root.copyText ? 1 : ""}; hqf_expiry=${shellEscape(root.uploadExpiry)}`,
-            `hqf_fmt=${shellEscape(root.saveFormat)}; hqf_ext=${shellEscape(formatExt(root.saveFormat))}; hqf_quality=${Math.max(0, Math.min(100, Math.round(theme.saveQuality || 0)))}; hqf_strip=${root.stripMetadata ? 1 : ""}; hqf_opt=${theme.saveOptimise ? 1 : ""}; hqf_mime=${shellEscape(formatMime(root.saveFormat))}; hqf_copy_bin=${shellEscape(root.copyLocalBin)}; hqf_edit_bin=${shellEscape(root.editLocalBin)}`];
+        const s = [root.ocrFn + root.translateFn + root.lensFn + root.uploadFn + root.cursorFns + root.pipelineFns + root.scratchDirCmd, `qss_focus=${focus}; qss_pics=${shellEscape(dir)}; qss_lens_hold=${root.lensActive && (root.copyText || root.copyPath || root.copyLink) ? 1 : ""}; qss_ocr_copy=${root.copyText ? 1 : ""}; qss_expiry=${shellEscape(root.uploadExpiry)}`,
+            `qss_fmt=${shellEscape(root.saveFormat)}; qss_ext=${shellEscape(formatExt(root.saveFormat))}; qss_quality=${Math.max(0, Math.min(100, Math.round(theme.saveQuality || 0)))}; qss_strip=${root.stripMetadata ? 1 : ""}; qss_opt=${theme.saveOptimise ? 1 : ""}; qss_mime=${shellEscape(formatMime(root.saveFormat))}; qss_copy_bin=${shellEscape(root.copyLocalBin)}; qss_edit_bin=${shellEscape(root.editLocalBin)}`];
         // With freeze the shot is cut from the stills the overlay shows (the
         // patch only when the cursor is shown). If grim has to capture the
         // screen instead, the live cursor (the + of the overlay) is hidden
         // with freeze, and without it whenever the cursor is hidden.
         const useStills = theme.freeze && root.stillDir !== "";
         const withPatch = useStills && root.showCursor && root.patchRect;
-        s.push(`hqf_still=${useStills ? shellEscape(root.stillDir) : ""}; hqf_still_pre=${root.showCursor && !root.patchRect ? "c" : "n"}; hqf_mons=${shellEscape(root.monitorTable())}; hqf_patch=${withPatch ? shellEscape(root.patchRect.join(" ")) : ""}; hqf_cap_hide=${theme.freeze || !root.showCursor ? 1 : ""}`);
+        s.push(`qss_still=${useStills ? shellEscape(root.stillDir) : ""}; qss_still_pre=${root.showCursor && !root.patchRect ? "c" : "n"}; qss_mons=${shellEscape(root.monitorTable())}; qss_patch=${withPatch ? shellEscape(root.patchRect.join(" ")) : ""}; qss_cap_hide=${theme.freeze || !root.showCursor ? 1 : ""}`);
         for (let i = 0; i < images.length; i++)
-            s.push(`hqf_capture ${i} ${images[i].grim}`);
-        s.push("hqf_cursor_show");
+            s.push(`qss_capture ${i} ${images[i].grim}`);
+        s.push("qss_cursor_show");
         // Tells the overlay it may hide now (screenshotProcess stdout)
-        s.push("echo hqf:captured");
-        s.push(`[ "$hqf_ncap" -gt 0 ] || exit 1`);
+        s.push("echo qss:captured");
+        s.push(`[ "$qss_ncap" -gt 0 ] || exit 1`);
         // Upscale first, so editing, the clipboard, saving, image search and
         // OCR all get the bigger image (and annotations aren't upscaled)
         if (root.upscaleMode !== "off") {
             const sc = [2, 3, 4].indexOf(theme.upscaleScale) !== -1 ? theme.upscaleScale : 2;
-            s.push(`hqf_up_mode=${shellEscape(root.upscaleMode)}; hqf_up_min=${Math.max(1, Math.round(theme.upscaleMinEdge))}; hqf_up_scale=${sc}; hqf_up_model=${shellEscape(theme.upscaleModel)}; hqf_up_models=${shellEscape(theme.upscaleModels)}; hqf_up_bin=${shellEscape(theme.upscaleBin)}`);
+            s.push(`qss_up_mode=${shellEscape(root.upscaleMode)}; qss_up_min=${Math.max(1, Math.round(theme.upscaleMinEdge))}; qss_up_scale=${sc}; qss_up_model=${shellEscape(theme.upscaleModel)}; qss_up_models=${shellEscape(theme.upscaleModels)}; qss_up_bin=${shellEscape(theme.upscaleBin)}`);
             for (let i = 0; i < images.length; i++)
-                s.push(`hqf_upscale ${i}`);
+                s.push(`qss_upscale ${i}`);
         }
         // Built-in editor: the shapes drawn on the overlay (one image).
         // Anything it can't take (All separate) still opens satty.
         if (root.editConfirmed && root.editArea) {
             if (root.editOps.length > 0)
-                s.push(`hqf_annotate 0 ${shellEscape(writeEditJson())}`);
+                s.push(`qss_annotate 0 ${shellEscape(writeEditJson())}`);
         } else if (root.editActive && !gradia) {
             for (let i = 0; i < images.length; i++)
-                s.push(`hqf_edit ${i}`);
+                s.push(`qss_edit ${i}`);
         }
         // gradia alone keeps its old behaviour: a single capture is not copied
         if (root.clipboardMode === "image" && (!gradia || multi))
-            s.push(`hqf_copy ${focus} ${shellEscape(images[focus].dest)}`);
+            s.push(`qss_copy ${focus} ${shellEscape(images[focus].dest)}`);
         // Lossless shrink, before anything keeps a file (save, path, share);
         // with Temp and only the image copied nothing is kept, so skip it
         if (theme.saveOptimise && (!root.tempActive || root.copyPath || root.shareActive || root.uploadActive)) {
             for (let i = 0; i < images.length; i++)
-                s.push(`hqf_shrink_img ${i}`);
+                s.push(`qss_shrink_img ${i}`);
         }
         if (!root.tempActive) {
             for (let i = 0; i < images.length; i++)
-                s.push(`hqf_save ${i} ${shellEscape(images[i].dest)}`);
+                s.push(`qss_save ${i} ${shellEscape(images[i].dest)}`);
         }
         // Path mode: after saving, so the path is the saved file (or a copy
         // kept in the temp folder with Temp). Every image's path, one per line.
         if (root.copyPath)
-            s.push("hqf_copy_path " + images.map((im, i) => `${i} ${shellEscape(im.dest)}`).join(" "));
+            s.push("qss_copy_path " + images.map((im, i) => `${i} ${shellEscape(im.dest)}`).join(" "));
         if (root.shareActive) {
             for (let i = 0; i < images.length; i++)
-                s.push(`hqf_share ${i}`);
+                s.push(`qss_share ${i}`);
             // A local path is no use on the phone, and with None the
             // clipboard holds something unrelated
             if (root.clipboardMode === "image")
-                s.push("hqf_share_clipboard");
+                s.push("qss_share_clipboard");
         }
         // Upload every image; Link mode puts the links on the clipboard (or
         // the image, if no upload worked). Before Lens, which can then
         // search by the focused image's link.
         if (root.uploadActive) {
             for (let i = 0; i < images.length; i++)
-                s.push(`hqf_upload ${i} ${shellEscape(images[i].dest)}`);
+                s.push(`qss_upload ${i} ${shellEscape(images[i].dest)}`);
             if (root.copyLink)
-                s.push(`hqf_copy_link ${focus} ${shellEscape(images[focus].dest)}`);
+                s.push(`qss_copy_link ${focus} ${shellEscape(images[focus].dest)}`);
         }
         // Per engine: page to paste in, link-search template ("" = none), name
         if (root.lensActive)
-            s.push(`hqf_lens_image ${focus} ` + root.searchEngines.map((id) => {
+            s.push(`qss_lens_image ${focus} ` + root.searchEngines.map((id) => {
                 const e = root.engineById(id);
                 return [e.url, root.uploadActive ? (e.byUrl || "") : "", e.name].map((x) => shellEscape(x)).join(" ");
             }).join(" "));
         if (root.ocrActive)
-            s.push(`if hqf_has ${focus}; then hqf_ocr "$(hqf_path ${focus})"; fi`);
+            s.push(`if qss_has ${focus}; then qss_ocr "$(qss_path ${focus})"; fi`);
         // Text mode, but no text: copy the image instead, so the clipboard
         // isn't left empty (or with only Lens's one-paste offers)
         if (root.copyText)
-            s.push(`if [ -z "$hqf_ocr_copied" ]; then hqf_lens_stop; hqf_copy ${focus} ${shellEscape(images[focus].dest)}; fi`);
+            s.push(`if [ -z "$qss_ocr_copied" ]; then qss_lens_stop; qss_copy ${focus} ${shellEscape(images[focus].dest)}; fi`);
         // After OCR: its text is on the clipboard (DeepL and long text paste it)
         if (root.ocrActive && root.translateActive)
-            s.push(`if [ -n "$hqf_ocr_ok" ]; then hqf_translate "$hqf_o"; fi`);
+            s.push(`if [ -n "$qss_ocr_ok" ]; then qss_translate "$qss_o"; fi`);
         if (gradia) {
             // gradia edits the saved file itself; no notification (old behaviour)
             // The saved file is dest, or base.png if the type couldn't be written
@@ -881,14 +887,14 @@ Scope {
                 s.push(`if [ -f ${paths[0]} ]; then ${open[0]}; elif [ -f ${paths[1]} ]; then ${open[1]}; fi`);
             }
         } else {
-            s.push("hqf_notify");
+            s.push("qss_notify");
         }
         // Path or Link mode: Lens borrowed the clipboard for one paste per
-        // engine (hqf_lens_hold): wait for them, then put the path or link
+        // engine (qss_lens_hold): wait for them, then put the path or link
         // back. In Text mode OCR does this wait itself and copies its text.
         if (root.lensActive && (root.copyPath || root.copyLink))
-            s.push("hqf_lens_restore");
-        s.push("hqf_linger");
+            s.push("qss_lens_restore");
+        s.push("qss_linger");
         s.push("exit 0");
         return s.join("\n");
     }
@@ -1133,16 +1139,16 @@ Scope {
         pickEditShapes(cur);
     }
 
-    // A box's style fields for hqf-edit: f and b, left out for an outline
+    // A box's style fields for qss-edit: f and b, left out for an outline
     function editBoxFields(style) {
         if (style === "fill" || style === "blur")
             return { f: style, b: theme.editBlur };
         return { f: undefined, b: undefined };
     }
 
-    // The shapes go to hqf-edit in a file: brush strokes can make the JSON
+    // The shapes go to qss-edit in a file: brush strokes can make the JSON
     // too big for one command-line argument (128 KiB on Linux), and the
-    // whole pipeline is one. hqf_annotate deletes the file.
+    // whole pipeline is one. qss_annotate deletes the file.
     function writeEditJson() {
         const dir = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
         const path = `${dir}/qsshot-edit-${Date.now()}-${Math.floor(Math.random() * 1e9)}.json`;
@@ -1159,7 +1165,7 @@ Scope {
         printErrors: false
     }
 
-    // What hqf-edit reads: the area's size and its shapes
+    // What qss-edit reads: the area's size and its shapes
     function editJson() {
         return JSON.stringify({ w: root.editArea.w, h: root.editArea.h, font: theme.editFont, ops: root.editOps });
     }
@@ -1220,14 +1226,14 @@ Scope {
 
         // Anything that may take a while: don't leave the frozen overlay up
         // meanwhile. Shrinking can take a second on a big screen too. Hidden
-        // once the pipeline prints "hqf:captured" (grim must see the overlay,
+        // once the pipeline prints "qss:captured" (grim must see the overlay,
         // and hiding the cursor first can take up to ~1.5 s).
         root.hideAfterCapture = (root.editActive && !root.editConfirmed) || root.shareActive || root.uploadActive || root.lensActive || root.ocrActive || theme.saveOptimise || root.upscaleMode !== "off";
     }
 
     property bool hideAfterCapture: false
 
-    // Runs the HQF_MODE instant capture once every monitor has its frozen
+    // Runs the QSS_MODE instant capture once every monitor has its frozen
     // frame. Called each time an overlay becomes ready; only the last call fires.
     function runInstantCapture() {
         if (root.instantCapture === "" || root.instantFired || root.capturing)
@@ -1295,10 +1301,10 @@ Scope {
     }
 
     // Private 0700 dir on tmpfs ($XDG_RUNTIME_DIR), removed when the script ends.
-    readonly property string scratchDirCmd: "hqf_dir=$(mktemp -d \"${XDG_RUNTIME_DIR:-/tmp}/qsshot.XXXXXX\") || exit 1; "
-        + "trap 'hqf_cursor_show; rm -rf \"$hqf_dir\"' EXIT; trap 'exit 130' HUP INT TERM; "
+    readonly property string scratchDirCmd: "qss_dir=$(mktemp -d \"${XDG_RUNTIME_DIR:-/tmp}/qsshot.XXXXXX\") || exit 1; "
+        + "trap 'qss_cursor_show; rm -rf \"$qss_dir\"' EXIT; trap 'exit 130' HUP INT TERM; "
 
-    // hqf_lens FILE URL...: put the image on the clipboard, open every image
+    // qss_lens FILE URL...: put the image on the clipboard, open every image
     // search engine in the browser and ask the user to paste it (Ctrl+V).
     // Why not upload it ourselves: Lens ties the results to the session
     // cookie (NID) of whoever uploaded, so a results link from curl shows
@@ -1307,161 +1313,161 @@ Scope {
     // so it isn't sent on that POST and EU/UK users land on the consent wall.
     // Pasting into the page uses the browser's own session, so it always works,
     // and the same goes for every other engine.
-    // With OCR or Path on (hqf_lens_hold=1) the image is offered for one paste
-    // per engine, and hqf_lens_wait lets the text or path take over after that.
-    readonly property string lensFn: `hqf_lens_pid=
-# hqf_lens FILE NPASTE URLS: put the image on the clipboard for the NPASTE
+    // With OCR or Path on (qss_lens_hold=1) the image is offered for one paste
+    // per engine, and qss_lens_wait lets the text or path take over after that.
+    readonly property string lensFn: `qss_lens_pid=
+# qss_lens FILE NPASTE URLS: put the image on the clipboard for the NPASTE
 # engines that need a paste (0: leave the clipboard alone, every engine
 # searches by link), then open every URL (one per line in URLS).
-hqf_lens() {
-    hqf_lf=$1; hqf_ln=$2
-    if [ "$hqf_ln" -gt 0 ] && [ -n "$hqf_lens_hold" ]; then
-        # One paste per engine, then hqf_lens_wait lets OCR text, the path
+qss_lens() {
+    qss_lf=$1; qss_ln=$2
+    if [ "$qss_ln" -gt 0 ] && [ -n "$qss_lens_hold" ]; then
+        # One paste per engine, then qss_lens_wait lets OCR text, the path
         # or the link take the clipboard. Each wl-copy serves a single paste.
-        # The trap stops the running wl-copy too when hqf_lens_wait gives up.
+        # The trap stops the running wl-copy too when qss_lens_wait gives up.
         (
-            hqf_c=
-            trap 'kill "$hqf_c" 2>/dev/null; exit 0' TERM
-            hqf_k=0
-            while [ $hqf_k -lt $hqf_ln ]; do
-                wl-copy --foreground --paste-once --type image/png < "$hqf_lf" &
-                hqf_c=$!
-                wait "$hqf_c" || break
-                hqf_k=$((hqf_k + 1))
+            qss_c=
+            trap 'kill "$qss_c" 2>/dev/null; exit 0' TERM
+            qss_k=0
+            while [ $qss_k -lt $qss_ln ]; do
+                wl-copy --foreground --paste-once --type image/png < "$qss_lf" &
+                qss_c=$!
+                wait "$qss_c" || break
+                qss_k=$((qss_k + 1))
             done
         ) &
-        hqf_lens_pid=$!
-    elif [ "$hqf_ln" -gt 0 ]; then
+        qss_lens_pid=$!
+    elif [ "$qss_ln" -gt 0 ]; then
         # Nothing else wants the clipboard: the image stays until you copy
-        # something else. hqf_copy has already put it there (with the PNG
+        # something else. qss_copy has already put it there (with the PNG
         # browsers paste), so only copy if it couldn't.
-        [ -n "$hqf_copied" ] || wl-copy --type image/png < "$hqf_lf" || return 1
+        [ -n "$qss_copied" ] || wl-copy --type image/png < "$qss_lf" || return 1
     fi
-    hqf_lok=
+    qss_lok=
     # One URL per line; no globbing ("?" in a URL is a glob character)
-    set -f; hqf_oifs=$IFS; IFS='
+    set -f; qss_oifs=$IFS; IFS='
 '
-    for hqf_u in $3; do setsid -f xdg-open "$hqf_u" >/dev/null 2>&1 && hqf_lok=1; done
-    IFS=$hqf_oifs; set +f
-    [ -n "$hqf_lok" ] || return 1
-    if [ "$hqf_ln" -gt 0 ]; then
-        notify-send -a HyprQuickFrame -t 10000 'Image search' "Press Ctrl+V in each page to search your screenshot: $hqf_lens_paste_names"
+    for qss_u in $3; do setsid -f xdg-open "$qss_u" >/dev/null 2>&1 && qss_lok=1; done
+    IFS=$qss_oifs; set +f
+    [ -n "$qss_lok" ] || return 1
+    if [ "$qss_ln" -gt 0 ]; then
+        notify-send -a HyprQuickFrame -t 10000 'Image search' "Press Ctrl+V in each page to search your screenshot: $qss_lens_paste_names"
     fi
 }
 # Wait until every engine has had its paste (max 5 minutes)
-hqf_lens_wait() {
-    [ -n "$hqf_lens_pid" ] || return 0
-    hqf_n=0
-    while kill -0 "$hqf_lens_pid" 2>/dev/null && [ $hqf_n -lt 600 ]; do sleep 0.5; hqf_n=$((hqf_n + 1)); done
-    hqf_lens_stop
+qss_lens_wait() {
+    [ -n "$qss_lens_pid" ] || return 0
+    qss_n=0
+    while kill -0 "$qss_lens_pid" 2>/dev/null && [ $qss_n -lt 600 ]; do sleep 0.5; qss_n=$((qss_n + 1)); done
+    qss_lens_stop
 }
 # Stop serving one-paste offers now
-hqf_lens_stop() { [ -z "$hqf_lens_pid" ] || kill "$hqf_lens_pid" 2>/dev/null; hqf_lens_pid=; }
+qss_lens_stop() { [ -z "$qss_lens_pid" ] || kill "$qss_lens_pid" 2>/dev/null; qss_lens_pid=; }
 `
 
-    // hqf_ocr FILE: OCR with a vision model (hqf-ocr from scripts/ocr.rs, config from theme [ocr]),
+    // qss_ocr FILE: OCR with a vision model (qss-ocr from scripts/ocr.rs, config from theme [ocr]),
     // put the text on the clipboard (replaces the image), notify with a preview.
-    // A build in the repo (cargo build --release) wins over hqf-ocr on PATH,
+    // A build in the repo (cargo build --release) wins over qss-ocr on PATH,
     // so running from a checkout uses the code next to this file.
-    // hqf_upload I DEST: upload image I with hqf-upload (scripts/upload.rs,
-    // config from theme [upload]) and collect its link in hqf_links (one per
-    // line); the focused image's link is hqf_link. The file sent is the saved
+    // qss_upload I DEST: upload image I with qss-upload (scripts/upload.rs,
+    // config from theme [upload]) and collect its link in qss_links (one per
+    // line); the focused image's link is qss_link. The file sent is the saved
     // one, else a copy named like DEST (in the chosen type, stripped if
     // asked), so the host sees a proper name. A build in the repo wins over
-    // hqf-upload on PATH.
-    readonly property string uploadLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/hqf-upload").toString().replace(/^file:\/\//, ""))
-    readonly property string uploadFn: `hqf_links=; hqf_link=; hqf_nlinks=0; hqf_upload_err=
-hqf_upload_bin=${shellEscape(root.uploadLocalBin)}
-hqf_upload() {
-    hqf_has "$1" || return 0
-    [ -x "$hqf_upload_bin" ] || hqf_upload_bin=$(command -v hqf-upload) || hqf_upload_bin=
-    if [ -z "$hqf_upload_bin" ]; then hqf_upload_err="hqf-upload not found (cargo build --release)"; return 0; fi
-    if [ -s "$hqf_dir/$1.out" ]; then hqf_uf=$(cat "$hqf_dir/$1.out")
+    // qss-upload on PATH.
+    readonly property string uploadLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-upload").toString().replace(/^file:\/\//, ""))
+    readonly property string uploadFn: `qss_links=; qss_link=; qss_nlinks=0; qss_upload_err=
+qss_upload_bin=${shellEscape(root.uploadLocalBin)}
+qss_upload() {
+    qss_has "$1" || return 0
+    [ -x "$qss_upload_bin" ] || qss_upload_bin=$(command -v qss-upload) || qss_upload_bin=
+    if [ -z "$qss_upload_bin" ]; then qss_upload_err="qss-upload not found (cargo build --release)"; return 0; fi
+    if [ -s "$qss_dir/$1.out" ]; then qss_uf=$(cat "$qss_dir/$1.out")
     else
-        hqf_un=$(basename -- "$2")
-        if hqf_conv "$1"; then hqf_us=$(hqf_conv_path "$1")
-        else hqf_us="$hqf_dir/$1.png"; hqf_un="\${hqf_un%.*}.png"; fi
-        mkdir -p "$hqf_dir/up$1" && cp -f "$hqf_us" "$hqf_dir/up$1/$hqf_un" || { hqf_upload_err="could not prepare the file"; return 0; }
-        hqf_uf="$hqf_dir/up$1/$hqf_un"
+        qss_un=$(basename -- "$2")
+        if qss_conv "$1"; then qss_us=$(qss_conv_path "$1")
+        else qss_us="$qss_dir/$1.png"; qss_un="\${qss_un%.*}.png"; fi
+        mkdir -p "$qss_dir/up$1" && cp -f "$qss_us" "$qss_dir/up$1/$qss_un" || { qss_upload_err="could not prepare the file"; return 0; }
+        qss_uf="$qss_dir/up$1/$qss_un"
     fi
-    if hqf_u=$(HQF_UPLOAD_EXPIRY="$hqf_expiry" HQF_UPLOAD_URL=${shellEscape(theme.uploadUrl)} HQF_UPLOAD_FILE_FIELD=${shellEscape(theme.uploadFileField)} HQF_UPLOAD_FIELDS=${shellEscape(theme.uploadFields.join("\n"))} HQF_UPLOAD_HEADERS=${shellEscape(theme.uploadHeaders.join("\n"))} HQF_UPLOAD_RESPONSE=${shellEscape(theme.uploadResponse)} HQF_UPLOAD_TIMEOUT=${shellEscape(theme.uploadTimeout)} "$hqf_upload_bin" "$hqf_uf" 2>"$hqf_dir/upload.err"); then
-        hqf_links="\${hqf_links:+$hqf_links
-}$hqf_u"; hqf_nlinks=$((hqf_nlinks + 1))
-        [ "$1" != "$hqf_focus" ] || hqf_link=$hqf_u
-    else hqf_upload_err=$(tail -n 1 "$hqf_dir/upload.err" | cut -c1-200); [ -n "$hqf_upload_err" ] || hqf_upload_err="hqf-upload failed"; fi
+    if qss_u=$(QSS_UPLOAD_EXPIRY="$qss_expiry" QSS_UPLOAD_URL=${shellEscape(theme.uploadUrl)} QSS_UPLOAD_FILE_FIELD=${shellEscape(theme.uploadFileField)} QSS_UPLOAD_FIELDS=${shellEscape(theme.uploadFields.join("\n"))} QSS_UPLOAD_HEADERS=${shellEscape(theme.uploadHeaders.join("\n"))} QSS_UPLOAD_RESPONSE=${shellEscape(theme.uploadResponse)} QSS_UPLOAD_TIMEOUT=${shellEscape(theme.uploadTimeout)} "$qss_upload_bin" "$qss_uf" 2>"$qss_dir/upload.err"); then
+        qss_links="\${qss_links:+$qss_links
+}$qss_u"; qss_nlinks=$((qss_nlinks + 1))
+        [ "$1" != "$qss_focus" ] || qss_link=$qss_u
+    else qss_upload_err=$(tail -n 1 "$qss_dir/upload.err" | cut -c1-200); [ -n "$qss_upload_err" ] || qss_upload_err="qss-upload failed"; fi
 }
 # Link mode: the links on the clipboard. If no upload worked, the image
 # instead, so you still have something to paste (and Lens keeps it).
-hqf_copy_link() {
-    if [ -n "$hqf_links" ]; then printf '%s' "$hqf_links" | wl-copy --type text/plain && hqf_copied=link
-    else hqf_lens_hold=; hqf_copy "$1" "$2"; fi
+qss_copy_link() {
+    if [ -n "$qss_links" ]; then printf '%s' "$qss_links" | wl-copy --type text/plain && qss_copied=link
+    else qss_lens_hold=; qss_copy "$1" "$2"; fi
 }
 # Percent-encode a link for a search URL's query
-hqf_urlenc() { printf '%s' "$1" | sed 's/%/%25/g; s/:/%3A/g; s#/#%2F#g; s/?/%3F/g; s/&/%26/g; s/=/%3D/g; s/#/%23/g; s/+/%2B/g; s/ /%20/g'; }
+qss_urlenc() { printf '%s' "$1" | sed 's/%/%25/g; s/:/%3A/g; s#/#%2F#g; s/?/%3F/g; s/&/%26/g; s/=/%3D/g; s/#/%23/g; s/+/%2B/g; s/ /%20/g'; }
 `
 
-    // hqf_translate TEXT: open TEXT in the [translate] site (setsid -f
+    // qss_translate TEXT: open TEXT in the [translate] site (setsid -f
     // xdg-open, like image search). Google and Bing take the text in the
     // address and translate straight away; DeepL ignores text there unless
     // the source language is given, so it opens empty and you paste (OCR
     // has put the text on the clipboard). Text too long for the address
     // (Bing refuses URLs over ~4 KB, Google over ~16 KB) is pasted too.
-    readonly property string translateFn: `hqf_translated=; hqf_tr_paste=; hqf_tr_err=; hqf_tr_name=
-# hqf_urlenc_all TEXT: percent-encode every byte but letters, digits and -._~
-hqf_urlenc_all() {
+    readonly property string translateFn: `qss_translated=; qss_tr_paste=; qss_tr_err=; qss_tr_name=
+# qss_urlenc_all TEXT: percent-encode every byte but letters, digits and -._~
+qss_urlenc_all() {
     printf '%s' "$1" | od -An -tx1 -v | LC_ALL=C awk 'BEGIN { for (i = 0; i < 256; i++) h[sprintf("%02x", i)] = i }
         { for (j = 1; j <= NF; j++) { c = h[$j]; if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 46 || c == 95 || c == 126) printf "%c", c; else printf "%%%s", toupper($j) } }'
 }
-hqf_translate() {
-    hqf_tl=$(hqf_urlenc_all ${shellEscape(root.translateLanguage)})
-    hqf_tr_name=${shellEscape(root.translateSites[root.translateSite])}
+qss_translate() {
+    qss_tl=$(qss_urlenc_all ${shellEscape(root.translateLanguage)})
+    qss_tr_name=${shellEscape(root.translateSites[root.translateSite])}
     case ${shellEscape(root.translateSite)} in
-        deepl) hqf_tr_url="https://www.deepl.com/translator"; hqf_tr_max=0 ;;
-        bing) hqf_tr_url="https://www.bing.com/translator?from=auto-detect&to=$hqf_tl"; hqf_tr_max=3800 ;;
-        *) hqf_tr_url="https://translate.google.com/?sl=auto&tl=$hqf_tl&op=translate"; hqf_tr_max=6000 ;;
+        deepl) qss_tr_url="https://www.deepl.com/translator"; qss_tr_max=0 ;;
+        bing) qss_tr_url="https://www.bing.com/translator?from=auto-detect&to=$qss_tl"; qss_tr_max=3800 ;;
+        *) qss_tr_url="https://translate.google.com/?sl=auto&tl=$qss_tl&op=translate"; qss_tr_max=6000 ;;
     esac
-    hqf_tr_paste=1
-    if [ "$hqf_tr_max" -gt 0 ]; then
-        hqf_te=$(hqf_urlenc_all "$1")
-        if [ \${#hqf_te} -le "$hqf_tr_max" ]; then hqf_tr_url="$hqf_tr_url&text=$hqf_te"; hqf_tr_paste=; fi
+    qss_tr_paste=1
+    if [ "$qss_tr_max" -gt 0 ]; then
+        qss_te=$(qss_urlenc_all "$1")
+        if [ \${#qss_te} -le "$qss_tr_max" ]; then qss_tr_url="$qss_tr_url&text=$qss_te"; qss_tr_paste=; fi
     fi
     # The page opens empty: it needs the text on the clipboard, whatever
     # the Clipboard pill says
-    if [ -n "$hqf_tr_paste" ] && [ -z "$hqf_ocr_copied" ]; then hqf_ocr_copy_text; fi
-    if setsid -f xdg-open "$hqf_tr_url" >/dev/null 2>&1; then hqf_translated=1; else hqf_tr_err=1; fi
+    if [ -n "$qss_tr_paste" ] && [ -z "$qss_ocr_copied" ]; then qss_ocr_copy_text; fi
+    if setsid -f xdg-open "$qss_tr_url" >/dev/null 2>&1; then qss_translated=1; else qss_tr_err=1; fi
 }
 `
 
-    // hqf-copy (scripts/clip.rs): a build in the repo wins over PATH, as for hqf-ocr
-    readonly property string copyLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/hqf-copy").toString().replace(/^file:\/\//, ""))
-    readonly property string editLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/hqf-edit").toString().replace(/^file:\/\//, ""))
-    readonly property string ocrLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/hqf-ocr").toString().replace(/^file:\/\//, ""))
-    readonly property string ocrFn: "hqf_ocr() { "
+    // qss-copy (scripts/clip.rs): a build in the repo wins over PATH, as for qss-ocr
+    readonly property string copyLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-copy").toString().replace(/^file:\/\//, ""))
+    readonly property string editLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-edit").toString().replace(/^file:\/\//, ""))
+    readonly property string ocrLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-ocr").toString().replace(/^file:\/\//, ""))
+    readonly property string ocrFn: "qss_ocr() { "
         + "notify-send -a HyprQuickFrame -t 4000 'Extracting text…' " + shellEscape("OCR with " + (theme.ocrModel || "deepseek-ocr:3b")) + "; "
-        + "hqf_ocr_bin=" + shellEscape(root.ocrLocalBin) + "; "
-        + "[ -x \"$hqf_ocr_bin\" ] || hqf_ocr_bin=$(command -v hqf-ocr) || hqf_ocr_bin=; "
-        + "if [ -z \"$hqf_ocr_bin\" ]; then hqf_o='hqf-ocr not found. Run: cargo build --release (in the HyprQuickFrame folder)'; hqf_rc=127; "
-        + "else hqf_o=$(HQF_OCR_PROVIDER=" + shellEscape(theme.ocrProvider) + " HQF_OCR_ENDPOINT=" + shellEscape(theme.ocrEndpoint)
-        + " HQF_OCR_MODEL=" + shellEscape(theme.ocrModel) + " HQF_OCR_PROMPT=" + shellEscape(theme.ocrPrompt)
-        + " HQF_OCR_API_KEY_ENV=" + shellEscape(theme.ocrApiKeyEnv) + " HQF_OCR_TIMEOUT=" + shellEscape(theme.ocrTimeout)
-        + " HQF_OCR_TIDY=" + (theme.ocrTidy ? "true" : "false")
-        + " \"$hqf_ocr_bin\" \"$1\" 2>&1); hqf_rc=$?; fi; "
-        + "if [ $hqf_rc -ne 0 ]; then notify-send -u critical -a HyprQuickFrame 'OCR failed' \"$hqf_o\"; "
-        + "elif [ -z \"$hqf_o\" ]; then notify-send -a HyprQuickFrame 'No text found' \"$([ -z \"$hqf_ocr_copy\" ] || echo 'The image is copied instead')\"; "
-        + "else hqf_ocr_ok=1; hqf_ocr_title='Text found'; "
-        + "if [ -n \"$hqf_ocr_copy\" ]; then hqf_ocr_copy_text && hqf_ocr_title='Text copied'; fi; "
-        + "notify-send -a HyprQuickFrame \"$hqf_ocr_title\" \"$(printf '%s' \"$hqf_o\" | head -c 240)\"; fi; }; "
+        + "qss_ocr_bin=" + shellEscape(root.ocrLocalBin) + "; "
+        + "[ -x \"$qss_ocr_bin\" ] || qss_ocr_bin=$(command -v qss-ocr) || qss_ocr_bin=; "
+        + "if [ -z \"$qss_ocr_bin\" ]; then qss_o='qss-ocr not found. Run: cargo build --release (in the HyprQuickFrame folder)'; qss_rc=127; "
+        + "else qss_o=$(QSS_OCR_PROVIDER=" + shellEscape(theme.ocrProvider) + " QSS_OCR_ENDPOINT=" + shellEscape(theme.ocrEndpoint)
+        + " QSS_OCR_MODEL=" + shellEscape(theme.ocrModel) + " QSS_OCR_PROMPT=" + shellEscape(theme.ocrPrompt)
+        + " QSS_OCR_API_KEY_ENV=" + shellEscape(theme.ocrApiKeyEnv) + " QSS_OCR_TIMEOUT=" + shellEscape(theme.ocrTimeout)
+        + " QSS_OCR_TIDY=" + (theme.ocrTidy ? "true" : "false")
+        + " \"$qss_ocr_bin\" \"$1\" 2>&1); qss_rc=$?; fi; "
+        + "if [ $qss_rc -ne 0 ]; then notify-send -u critical -a HyprQuickFrame 'OCR failed' \"$qss_o\"; "
+        + "elif [ -z \"$qss_o\" ]; then notify-send -a HyprQuickFrame 'No text found' \"$([ -z \"$qss_ocr_copy\" ] || echo 'The image is copied instead')\"; "
+        + "else qss_ocr_ok=1; qss_ocr_title='Text found'; "
+        + "if [ -n \"$qss_ocr_copy\" ]; then qss_ocr_copy_text && qss_ocr_title='Text copied'; fi; "
+        + "notify-send -a HyprQuickFrame \"$qss_ocr_title\" \"$(printf '%s' \"$qss_o\" | head -c 240)\"; fi; }; "
         // After Lens's pastes, put the text on the clipboard
-        + "hqf_ocr_copy_text() { hqf_lens_wait; printf '%s' \"$hqf_o\" | wl-copy --type text/plain && hqf_ocr_copied=1; }; "
+        + "qss_ocr_copy_text() { qss_lens_wait; printf '%s' \"$qss_o\" | wl-copy --type text/plain && qss_ocr_copied=1; }; "
 
-    // hqf_cursor_hide / hqf_cursor_show, shared by the pipeline and the
-    // still grab at start (stillCmd). Need $hqf_dir for their scratch files.
+    // qss_cursor_hide / qss_cursor_show, shared by the pipeline and the
+    // still grab at start (stillCmd). Need $qss_dir for their scratch files.
     readonly property string cursorFns: `
 # Hyprland (0.57, NVIDIA) draws the cursor into every capture, grim -c or
 # not (not caused by the dynamic-cursors plugin: same with it off), so the
 # cursor is made invisible around captures that must not show it: the clean
 # still at start, and a live capture that can't be cut from the stills.
-# cursor:invisible is global: hqf_cursor_show (also in the EXIT traps) puts
+# cursor:invisible is global: qss_cursor_show (also in the EXIT traps) puts
 # it back. Lua configs refuse "keyword", so "eval" is the fallback. Nothing
 # happens if the cursor is already invisible.
 # Quickshell kills its children outright on exit (no EXIT trap), so a hide
@@ -1469,341 +1475,341 @@ hqf_translate() {
 # (longer than any hide), it turns the cursor back on itself.
 # The cursor leaves captures 20-500 ms after the switch (~175 ms typical;
 # slower with dynamic-cursors or a moving mouse), and nothing tells when.
-# So hqf_cursor_hide watches a 64x64 square around the cursor (cur0 = with
+# So qss_cursor_hide watches a 64x64 square around the cursor (cur0 = with
 # it). Still mouse: done once the 7x7 pixels at the hotspot changed and the
 # square stopped changing (needing the hotspot keeps a blinking caret
 # elsewhere in the square from counting). Moving mouse or moving picture:
 # pixels can't tell, so it waits 1.1 s from the switch; 1.6 s at most.
-# "hqf_cursor_hide settle" first waits (up to 8 tries) for the square to
+# "qss_cursor_hide settle" first waits (up to 8 tries) for the square to
 # stop changing, so a fading-in overlay isn't taken for the cursor leaving.
-hqf_cursor_hid=
-hqf_cursor_set() {
+qss_cursor_hid=
+qss_cursor_set() {
     [ "$(hyprctl keyword cursor:invisible "$1" 2>/dev/null)" = ok ] && return 0
     [ "$(hyprctl eval "hl.config({cursor={invisible=$1}})" 2>/dev/null)" = ok ]
 }
-# hqf_ms: milliseconds in $hqf_t (whole seconds if date has no %N)
-hqf_ms() { hqf_t=$(date +%s%3N 2>/dev/null); case $hqf_t in ''|*[!0-9]*) hqf_t=$(( $(date +%s) * 1000 )) ;; esac; }
-# hqf_hot FILE: the 7x7 pixels at the hotspot of a 64x64 PPM square
-hqf_hot() {
-    hqf_r=0; hqf_y0=$((hqf_hy > 0 ? hqf_hy - 1 : 0)); hqf_x0=$((hqf_hx > 0 ? hqf_hx - 1 : 0))
-    while [ "$hqf_r" -lt 7 ]; do
-        od -An -v -tx1 -j $((13 + ((hqf_y0 + hqf_r) * 64 + hqf_x0) * 3)) -N 21 "$1" 2>/dev/null
-        hqf_r=$((hqf_r + 1))
+# qss_ms: milliseconds in $qss_t (whole seconds if date has no %N)
+qss_ms() { qss_t=$(date +%s%3N 2>/dev/null); case $qss_t in ''|*[!0-9]*) qss_t=$(( $(date +%s) * 1000 )) ;; esac; }
+# qss_hot FILE: the 7x7 pixels at the hotspot of a 64x64 PPM square
+qss_hot() {
+    qss_r=0; qss_y0=$((qss_hy > 0 ? qss_hy - 1 : 0)); qss_x0=$((qss_hx > 0 ? qss_hx - 1 : 0))
+    while [ "$qss_r" -lt 7 ]; do
+        od -An -v -tx1 -j $((13 + ((qss_y0 + qss_r) * 64 + qss_x0) * 3)) -N 21 "$1" 2>/dev/null
+        qss_r=$((qss_r + 1))
     done
 }
-hqf_sq() { timeout 2 grim -t ppm -g "$hqf_cg" "$hqf_dir/$1.ppm" 2>/dev/null; }
-hqf_cursor_hide() {
-    hqf_settle=$1
+qss_sq() { timeout 2 grim -t ppm -g "$qss_cg" "$qss_dir/$1.ppm" 2>/dev/null; }
+qss_cursor_hide() {
+    qss_settle=$1
     case $(hyprctl getoption cursor:invisible -j 2>/dev/null) in *'"bool": false'*) ;; *) return 0 ;; esac
-    hqf_cg=; hqf_moved=
-    hqf_cp=$(hyprctl cursorpos 2>/dev/null)
-    set -- $(printf '%s' "$hqf_cp" | tr -d ,)
+    qss_cg=; qss_moved=
+    qss_cp=$(hyprctl cursorpos 2>/dev/null)
+    set -- $(printf '%s' "$qss_cp" | tr -d ,)
     if [ $# -eq 2 ]; then
-        hqf_gx=$(($1 > 32 ? $1 - 32 : 0)); hqf_gy=$(($2 > 32 ? $2 - 32 : 0))
-        hqf_hx=$(($1 - hqf_gx)); hqf_hy=$(($2 - hqf_gy))
-        [ "$hqf_hx" -le 56 ] && [ "$hqf_hy" -le 56 ] && hqf_cg="$hqf_gx,$hqf_gy 64x64"
+        qss_gx=$(($1 > 32 ? $1 - 32 : 0)); qss_gy=$(($2 > 32 ? $2 - 32 : 0))
+        qss_hx=$(($1 - qss_gx)); qss_hy=$(($2 - qss_gy))
+        [ "$qss_hx" -le 56 ] && [ "$qss_hy" -le 56 ] && qss_cg="$qss_gx,$qss_gy 64x64"
     fi
-    [ -n "$hqf_cg" ] && hqf_sq cur0 || hqf_cg=
-    if [ -n "$hqf_cg" ] && [ "$hqf_settle" = settle ]; then
-        hqf_n=0
-        while [ "$hqf_n" -lt 8 ]; do
-            hqf_n=$((hqf_n + 1))
+    [ -n "$qss_cg" ] && qss_sq cur0 || qss_cg=
+    if [ -n "$qss_cg" ] && [ "$qss_settle" = settle ]; then
+        qss_n=0
+        while [ "$qss_n" -lt 8 ]; do
+            qss_n=$((qss_n + 1))
             sleep 0.03
-            hqf_sq cur1 || break
-            cmp -s "$hqf_dir/cur0.ppm" "$hqf_dir/cur1.ppm" && break
-            mv -f "$hqf_dir/cur1.ppm" "$hqf_dir/cur0.ppm"
+            qss_sq cur1 || break
+            cmp -s "$qss_dir/cur0.ppm" "$qss_dir/cur1.ppm" && break
+            mv -f "$qss_dir/cur1.ppm" "$qss_dir/cur0.ppm"
         done
-        rm -f "$hqf_dir/cur1.ppm"
+        rm -f "$qss_dir/cur1.ppm"
     fi
-    hqf_cursor_mark=$(mktemp "\${XDG_RUNTIME_DIR:-/tmp}/qsshot-cursor.XXXXXX") || hqf_cursor_mark=
-    hqf_cursor_set true || { rm -f "$hqf_cursor_mark"; return 0; }
-    hqf_ms; hqf_t0=$hqf_t
-    hqf_cursor_hid=1
-    [ -z "$hqf_cursor_mark" ] || setsid -f sh -c 'sleep 4; [ -e "$1" ] || exit 0; rm -f "$1"
+    qss_cursor_mark=$(mktemp "\${XDG_RUNTIME_DIR:-/tmp}/qsshot-cursor.XXXXXX") || qss_cursor_mark=
+    qss_cursor_set true || { rm -f "$qss_cursor_mark"; return 0; }
+    qss_ms; qss_t0=$qss_t
+    qss_cursor_hid=1
+    [ -z "$qss_cursor_mark" ] || setsid -f sh -c 'sleep 4; [ -e "$1" ] || exit 0; rm -f "$1"
         [ "$(hyprctl keyword cursor:invisible false 2>/dev/null)" = ok ] || hyprctl eval "hl.config({cursor={invisible=false}})"' \
-        sh "$hqf_cursor_mark" </dev/null >/dev/null 2>&1
-    if [ -z "$hqf_cg" ]; then sleep 1.1; return 0; fi
-    hqf_hot0=$(hqf_hot "$hqf_dir/cur0.ppm")
+        sh "$qss_cursor_mark" </dev/null >/dev/null 2>&1
+    if [ -z "$qss_cg" ]; then sleep 1.1; return 0; fi
+    qss_hot0=$(qss_hot "$qss_dir/cur0.ppm")
     while :; do
-        hqf_ms; hqf_el=$((hqf_t - hqf_t0))
-        [ "$hqf_el" -ge 1600 ] && break
-        [ "$(hyprctl cursorpos 2>/dev/null)" = "$hqf_cp" ] || hqf_moved=1
-        if [ -n "$hqf_moved" ]; then
-            [ "$hqf_el" -ge 1100 ] && break
+        qss_ms; qss_el=$((qss_t - qss_t0))
+        [ "$qss_el" -ge 1600 ] && break
+        [ "$(hyprctl cursorpos 2>/dev/null)" = "$qss_cp" ] || qss_moved=1
+        if [ -n "$qss_moved" ]; then
+            [ "$qss_el" -ge 1100 ] && break
             sleep 0.05; continue
         fi
-        hqf_sq cur2 || { sleep 1.1; break; }
-        if [ "$(hqf_hot "$hqf_dir/cur2.ppm")" != "$hqf_hot0" ]; then
-            cmp -s "$hqf_dir/cur1.ppm" "$hqf_dir/cur2.ppm" && break
-            [ "$hqf_el" -ge 1100 ] && break
+        qss_sq cur2 || { sleep 1.1; break; }
+        if [ "$(qss_hot "$qss_dir/cur2.ppm")" != "$qss_hot0" ]; then
+            cmp -s "$qss_dir/cur1.ppm" "$qss_dir/cur2.ppm" && break
+            [ "$qss_el" -ge 1100 ] && break
         fi
-        mv -f "$hqf_dir/cur2.ppm" "$hqf_dir/cur1.ppm"
+        mv -f "$qss_dir/cur2.ppm" "$qss_dir/cur1.ppm"
         sleep 0.04
     done
-    rm -f "$hqf_dir/cur0.ppm" "$hqf_dir/cur1.ppm" "$hqf_dir/cur2.ppm"
+    rm -f "$qss_dir/cur0.ppm" "$qss_dir/cur1.ppm" "$qss_dir/cur2.ppm"
 }
-hqf_cursor_show() {
-    [ -n "$hqf_cursor_hid" ] || return 0
-    hqf_cursor_hid=
-    hqf_cursor_set false
-    rm -f "$hqf_cursor_mark"
+qss_cursor_show() {
+    [ -n "$qss_cursor_hid" ] || return 0
+    qss_cursor_hid=
+    qss_cursor_set false
+    rm -f "$qss_cursor_mark"
 }
 `
 
     // Pipeline steps (see buildPipeline). Each takes an image index; the
-    // image is "$hqf_dir/<i>.png" and "$hqf_dir/<i>.out" holds where it was
-    // saved. Results are collected in hqf_* variables for hqf_notify.
-    // hqf_share shares the saved file when there is one; with temp it shares
+    // image is "$qss_dir/<i>.png" and "$qss_dir/<i>.out" holds where it was
+    // saved. Results are collected in qss_* variables for qss_notify.
+    // qss_share shares the saved file when there is one; with temp it shares
     // from the scratch dir, and kdeconnectd reads the file asynchronously, so
-    // hqf_linger waits a moment before the EXIT trap deletes the dir.
+    // qss_linger waits a moment before the EXIT trap deletes the dir.
     readonly property string pipelineFns: `
-hqf_ocr_ok=; hqf_ocr_copied=; hqf_ncap=0; hqf_nsaved=0; hqf_nshared=0; hqf_copied=; hqf_save_err=; hqf_dev=; hqf_paths=; hqf_npaths=0; hqf_path_err=
-hqf_share_nodev=; hqf_share_err=; hqf_shared_tmp=; hqf_lensed=; hqf_lens_err=; hqf_fmt_err=; hqf_copied_png=
-hqf_has() { [ -s "$hqf_dir/$1.png" ]; }
-hqf_path() {
-    if [ -s "$hqf_dir/$1.out" ]; then cat "$hqf_dir/$1.out"
-    elif [ -s "$(hqf_conv_path "$1")" ]; then hqf_conv_path "$1"
-    else printf '%s' "$hqf_dir/$1.png"; fi
+qss_ocr_ok=; qss_ocr_copied=; qss_ncap=0; qss_nsaved=0; qss_nshared=0; qss_copied=; qss_save_err=; qss_dev=; qss_paths=; qss_npaths=0; qss_path_err=
+qss_share_nodev=; qss_share_err=; qss_shared_tmp=; qss_lensed=; qss_lens_err=; qss_fmt_err=; qss_copied_png=
+qss_has() { [ -s "$qss_dir/$1.png" ]; }
+qss_path() {
+    if [ -s "$qss_dir/$1.out" ]; then cat "$qss_dir/$1.out"
+    elif [ -s "$(qss_conv_path "$1")" ]; then qss_conv_path "$1"
+    else printf '%s' "$qss_dir/$1.png"; fi
 }
-hqf_capture() {
-    hqf_i=$1; shift
+qss_capture() {
+    qss_i=$1; shift
     # With freeze the stills are what the overlay shows: cut the shot from
     # them (no live cursor, no hide, no wait). Else, or if that fails: grim,
-    # with the live cursor hidden when it doesn't belong ($hqf_cap_hide)
-    if [ -n "$hqf_still" ] && hqf_still_cap "$hqf_dir/$hqf_i.png" "$@"; then hqf_ncap=$((hqf_ncap + 1)); return 0; fi
-    [ -z "$hqf_cap_hide" ] || hqf_cursor_hide settle
-    if timeout 5 grim -l 1 "$@" "$hqf_dir/$hqf_i.png"; then hqf_ncap=$((hqf_ncap + 1)); else rm -f "$hqf_dir/$hqf_i.png"; return 1; fi
+    # with the live cursor hidden when it doesn't belong ($qss_cap_hide)
+    if [ -n "$qss_still" ] && qss_still_cap "$qss_dir/$qss_i.png" "$@"; then qss_ncap=$((qss_ncap + 1)); return 0; fi
+    [ -z "$qss_cap_hide" ] || qss_cursor_hide settle
+    if timeout 5 grim -l 1 "$@" "$qss_dir/$qss_i.png"; then qss_ncap=$((qss_ncap + 1)); else rm -f "$qss_dir/$qss_i.png"; return 1; fi
 }
-# hqf_still_cap OUT (-g "X,Y WxH" | -o NAME): the area from the stills
-# ($hqf_still/$hqf_still_pre-NAME.ppm: n = clean, c = with the cursor;
-# monitors in $hqf_mons: "NAME X Y W H" lines), plus the cursor patch
-# ($hqf_patch "X Y W H", only on n) when the cursor is shown. Only for
+# qss_still_cap OUT (-g "X,Y WxH" | -o NAME): the area from the stills
+# ($qss_still/$qss_still_pre-NAME.ppm: n = clean, c = with the cursor;
+# monitors in $qss_mons: "NAME X Y W H" lines), plus the cursor patch
+# ($qss_patch "X Y W H", only on n) when the cursor is shown. Only for
 # scale 1 monitors (still pixels = layout pixels); else it returns 1 and
 # grim captures the overlay as before. Area outside every monitor stays
 # transparent.
-hqf_still_cap() {
-    hqf_o=$1; shift
+qss_still_cap() {
+    qss_o=$1; shift
     case $1 in
-        -o) hqf_r=$(printf '%s\n' "$hqf_mons" | while read -r n x y w h; do [ "$n" = "$2" ] && echo "$x $y $w $h"; done) ;;
-        -g) hqf_r=$(printf '%s' "$2" | tr ',x' '  ') ;;
+        -o) qss_r=$(printf '%s\n' "$qss_mons" | while read -r n x y w h; do [ "$n" = "$2" ] && echo "$x $y $w $h"; done) ;;
+        -g) qss_r=$(printf '%s' "$2" | tr ',x' '  ') ;;
         *) return 1 ;;
     esac
-    set -- $hqf_r
+    set -- $qss_r
     [ $# -eq 4 ] || return 1
-    hqf_rx=$1; hqf_ry=$2; hqf_rw=$3; hqf_rh=$4
-    [ "$hqf_rw" -gt 0 ] && [ "$hqf_rh" -gt 0 ] || return 1
-    hqf_find_im || return 1
-    set -- -size "\${hqf_rw}x\${hqf_rh}" xc:none
-    hqf_cov=0
+    qss_rx=$1; qss_ry=$2; qss_rw=$3; qss_rh=$4
+    [ "$qss_rw" -gt 0 ] && [ "$qss_rh" -gt 0 ] || return 1
+    qss_find_im || return 1
+    set -- -size "\${qss_rw}x\${qss_rh}" xc:none
+    qss_cov=0
     while read -r n x y w h; do
         [ -n "$n" ] || continue
-        hqf_x1=$((hqf_rx > x ? hqf_rx : x)); hqf_y1=$((hqf_ry > y ? hqf_ry : y))
-        hqf_x2=$((hqf_rx + hqf_rw < x + w ? hqf_rx + hqf_rw : x + w)); hqf_y2=$((hqf_ry + hqf_rh < y + h ? hqf_ry + hqf_rh : y + h))
-        [ "$hqf_x1" -lt "$hqf_x2" ] && [ "$hqf_y1" -lt "$hqf_y2" ] || continue
-        hqf_f="$hqf_still/$hqf_still_pre-$n.ppm"
-        { read -r hqf_m; read -r hqf_d; } 2>/dev/null < "$hqf_f" || return 1
-        [ "$hqf_d" = "$w $h" ] || return 1
-        set -- "$@" "(" "$hqf_f" -crop "$((hqf_x2 - hqf_x1))x$((hqf_y2 - hqf_y1))+$((hqf_x1 - x))+$((hqf_y1 - y))" +repage ")" \
-            -geometry "+$((hqf_x1 - hqf_rx))+$((hqf_y1 - hqf_ry))" -composite
-        hqf_cov=$((hqf_cov + (hqf_x2 - hqf_x1) * (hqf_y2 - hqf_y1)))
+        qss_x1=$((qss_rx > x ? qss_rx : x)); qss_y1=$((qss_ry > y ? qss_ry : y))
+        qss_x2=$((qss_rx + qss_rw < x + w ? qss_rx + qss_rw : x + w)); qss_y2=$((qss_ry + qss_rh < y + h ? qss_ry + qss_rh : y + h))
+        [ "$qss_x1" -lt "$qss_x2" ] && [ "$qss_y1" -lt "$qss_y2" ] || continue
+        qss_f="$qss_still/$qss_still_pre-$n.ppm"
+        { read -r qss_m; read -r qss_d; } 2>/dev/null < "$qss_f" || return 1
+        [ "$qss_d" = "$w $h" ] || return 1
+        set -- "$@" "(" "$qss_f" -crop "$((qss_x2 - qss_x1))x$((qss_y2 - qss_y1))+$((qss_x1 - x))+$((qss_y1 - y))" +repage ")" \
+            -geometry "+$((qss_x1 - qss_rx))+$((qss_y1 - qss_ry))" -composite
+        qss_cov=$((qss_cov + (qss_x2 - qss_x1) * (qss_y2 - qss_y1)))
     done <<EOF
-$hqf_mons
+$qss_mons
 EOF
-    [ "$hqf_cov" -gt 0 ] || return 1
-    if [ -n "$hqf_patch" ]; then
-        read -r hqf_px hqf_py hqf_pw hqf_ph <<EOF
-$hqf_patch
+    [ "$qss_cov" -gt 0 ] || return 1
+    if [ -n "$qss_patch" ]; then
+        read -r qss_px qss_py qss_pw qss_ph <<EOF
+$qss_patch
 EOF
-        hqf_px=$((hqf_px - hqf_rx)); hqf_py=$((hqf_py - hqf_ry))
+        qss_px=$((qss_px - qss_rx)); qss_py=$((qss_py - qss_ry))
         # Only if the patch touches the area
-        if [ "$hqf_px" -lt "$hqf_rw" ] && [ "$hqf_py" -lt "$hqf_rh" ] && [ $((hqf_px + hqf_pw)) -gt 0 ] && [ $((hqf_py + hqf_ph)) -gt 0 ]; then
-            [ "$hqf_px" -lt 0 ] || hqf_px="+$hqf_px"; [ "$hqf_py" -lt 0 ] || hqf_py="+$hqf_py"
-            set -- "$@" "$hqf_still/patch.ppm" -geometry "$hqf_px$hqf_py" -composite
+        if [ "$qss_px" -lt "$qss_rw" ] && [ "$qss_py" -lt "$qss_rh" ] && [ $((qss_px + qss_pw)) -gt 0 ] && [ $((qss_py + qss_ph)) -gt 0 ]; then
+            [ "$qss_px" -lt 0 ] || qss_px="+$qss_px"; [ "$qss_py" -lt 0 ] || qss_py="+$qss_py"
+            set -- "$@" "$qss_still/patch.ppm" -geometry "$qss_px$qss_py" -composite
         fi
     fi
-    [ "$hqf_cov" -eq $((hqf_rw * hqf_rh)) ] && set -- "$@" -alpha off
-    timeout 30 "$hqf_im" "$@" -define png:compression-level=1 "PNG:$hqf_o" 2>/dev/null && [ -s "$hqf_o" ]
+    [ "$qss_cov" -eq $((qss_rw * qss_rh)) ] && set -- "$@" -alpha off
+    timeout 30 "$qss_im" "$@" -define png:compression-level=1 "PNG:$qss_o" 2>/dev/null && [ -s "$qss_o" ]
 }
-# hqf_png_size FILE: set hqf_iw and hqf_ih from the PNG header (IHDR).
-hqf_png_size() {
+# qss_png_size FILE: set qss_iw and qss_ih from the PNG header (IHDR).
+qss_png_size() {
     set -- $(od -An -tu1 -j16 -N8 "$1" 2>/dev/null)
     [ $# -eq 8 ] || return 1
-    hqf_iw=$(( ($1 << 24) + ($2 << 16) + ($3 << 8) + $4 )); hqf_ih=$(( ($5 << 24) + ($6 << 16) + ($7 << 8) + $8 ))
-    [ "$hqf_iw" -gt 0 ] && [ "$hqf_ih" -gt 0 ]
+    qss_iw=$(( ($1 << 24) + ($2 << 16) + ($3 << 8) + $4 )); qss_ih=$(( ($5 << 24) + ($6 << 16) + ($7 << 8) + $8 ))
+    [ "$qss_iw" -gt 0 ] && [ "$qss_ih" -gt 0 ]
 }
-# hqf_upscale I: make image I $hqf_up_scale times bigger with upscayl-bin
+# qss_upscale I: make image I $qss_up_scale times bigger with upscayl-bin
 # (Real-ESRGAN): always, or in auto mode only when its short side is under
-# $hqf_up_min pixels. upscayl-bin exits 0 even with a missing model, so the
+# $qss_up_min pixels. upscayl-bin exits 0 even with a missing model, so the
 # model file and the result's size are checked. On any failure the image
-# stays as it was and hqf_up_err says why.
-hqf_nup=0; hqf_up_err=
-hqf_upscale() {
-    hqf_has "$1" || return 0
-    hqf_png_size "$hqf_dir/$1.png" || return 0
-    if [ "$hqf_up_mode" = auto ]; then
-        hqf_ue=$hqf_iw; [ "$hqf_ih" -ge "$hqf_ue" ] || hqf_ue=$hqf_ih
-        [ "$hqf_ue" -lt "$hqf_up_min" ] || return 0
+# stays as it was and qss_up_err says why.
+qss_nup=0; qss_up_err=
+qss_upscale() {
+    qss_has "$1" || return 0
+    qss_png_size "$qss_dir/$1.png" || return 0
+    if [ "$qss_up_mode" = auto ]; then
+        qss_ue=$qss_iw; [ "$qss_ih" -ge "$qss_ue" ] || qss_ue=$qss_ih
+        [ "$qss_ue" -lt "$qss_up_min" ] || return 0
     fi
-    hqf_uw=$((hqf_iw * hqf_up_scale)); hqf_uh=$((hqf_ih * hqf_up_scale))
-    hqf_ub=$hqf_up_bin; hqf_um=$hqf_up_models
-    case "$hqf_ub" in "~/"*) hqf_ub="$HOME/\${hqf_ub#"~/"}" ;; esac
-    case "$hqf_um" in "~/"*) hqf_um="$HOME/\${hqf_um#"~/"}" ;; esac
-    [ -n "$hqf_ub" ] || hqf_ub=$(command -v upscayl-bin) || { hqf_up_err="upscayl-bin not found (install upscayl-ncnn)"; return 0; }
-    [ -x "$hqf_ub" ] || { hqf_up_err="cannot run $hqf_ub"; return 0; }
-    if [ -z "$hqf_um" ]; then
-        hqf_ud=$(dirname -- "$(readlink -f -- "$hqf_ub")")
-        for hqf_x in "$hqf_ud/../share/models" "$hqf_ud/../models"; do
-            if [ -d "$hqf_x" ]; then hqf_um=$(readlink -f -- "$hqf_x"); break; fi
+    qss_uw=$((qss_iw * qss_up_scale)); qss_uh=$((qss_ih * qss_up_scale))
+    qss_ub=$qss_up_bin; qss_um=$qss_up_models
+    case "$qss_ub" in "~/"*) qss_ub="$HOME/\${qss_ub#"~/"}" ;; esac
+    case "$qss_um" in "~/"*) qss_um="$HOME/\${qss_um#"~/"}" ;; esac
+    [ -n "$qss_ub" ] || qss_ub=$(command -v upscayl-bin) || { qss_up_err="upscayl-bin not found (install upscayl-ncnn)"; return 0; }
+    [ -x "$qss_ub" ] || { qss_up_err="cannot run $qss_ub"; return 0; }
+    if [ -z "$qss_um" ]; then
+        qss_ud=$(dirname -- "$(readlink -f -- "$qss_ub")")
+        for qss_x in "$qss_ud/../share/models" "$qss_ud/../models"; do
+            if [ -d "$qss_x" ]; then qss_um=$(readlink -f -- "$qss_x"); break; fi
         done
     fi
-    hqf_umn=$hqf_up_model
-    if [ -z "$hqf_umn" ]; then
-        for hqf_x in realesrgan-x4plus upscayl-standard-4x; do
-            if [ -s "$hqf_um/$hqf_x.param" ]; then hqf_umn=$hqf_x; break; fi
+    qss_umn=$qss_up_model
+    if [ -z "$qss_umn" ]; then
+        for qss_x in realesrgan-x4plus upscayl-standard-4x; do
+            if [ -s "$qss_um/$qss_x.param" ]; then qss_umn=$qss_x; break; fi
         done
     fi
-    if [ -z "$hqf_umn" ] || [ ! -s "$hqf_um/$hqf_umn.param" ]; then
-        hqf_up_err="model \${hqf_umn:-realesrgan-x4plus} not found in \${hqf_um:-the models folder}"; return 0
+    if [ -z "$qss_umn" ] || [ ! -s "$qss_um/$qss_umn.param" ]; then
+        qss_up_err="model \${qss_umn:-realesrgan-x4plus} not found in \${qss_um:-the models folder}"; return 0
     fi
-    hqf_uo="$hqf_dir/$1.up.png"
-    if timeout 120 "$hqf_ub" -i "$hqf_dir/$1.png" -o "$hqf_uo" -s "$hqf_up_scale" -n "$hqf_umn" -m "$hqf_um" -f png >/dev/null 2>&1 \\
-        && hqf_png_size "$hqf_uo" && [ "$hqf_iw" -eq "$hqf_uw" ] && [ "$hqf_ih" -eq "$hqf_uh" ]; then
-        mv -f "$hqf_uo" "$hqf_dir/$1.png"; hqf_nup=$((hqf_nup + 1))
+    qss_uo="$qss_dir/$1.up.png"
+    if timeout 120 "$qss_ub" -i "$qss_dir/$1.png" -o "$qss_uo" -s "$qss_up_scale" -n "$qss_umn" -m "$qss_um" -f png >/dev/null 2>&1 \\
+        && qss_png_size "$qss_uo" && [ "$qss_iw" -eq "$qss_uw" ] && [ "$qss_ih" -eq "$qss_uh" ]; then
+        mv -f "$qss_uo" "$qss_dir/$1.png"; qss_nup=$((qss_nup + 1))
     else
-        rm -f "$hqf_uo"; hqf_up_err="upscayl-bin failed"
+        rm -f "$qss_uo"; qss_up_err="upscayl-bin failed"
     fi
 }
-# hqf_annotate I FILE: draw the overlay's shapes (JSON in FILE, deleted
-# after) into image I (hqf-edit; a
+# qss_annotate I FILE: draw the overlay's shapes (JSON in FILE, deleted
+# after) into image I (qss-edit; a
 # build in the repo wins over PATH). On failure the image stays as it was
-# and hqf_edit_err says why.
-hqf_edit_err=
-hqf_annotate() {
-    hqf_annotate_run "$@"
+# and qss_edit_err says why.
+qss_edit_err=
+qss_annotate() {
+    qss_annotate_run "$@"
     rm -f "$2"
 }
-hqf_annotate_run() {
-    hqf_has "$1" || return 0
-    hqf_eb=$hqf_edit_bin
-    [ -x "$hqf_eb" ] || hqf_eb=$(command -v hqf-edit) || { hqf_edit_err="hqf-edit not found (cargo build --release)"; return 0; }
-    hqf_x=$("$hqf_eb" "$hqf_dir/$1.png" - < "$2" 2>&1) || hqf_edit_err="\${hqf_x:-hqf-edit failed}"
+qss_annotate_run() {
+    qss_has "$1" || return 0
+    qss_eb=$qss_edit_bin
+    [ -x "$qss_eb" ] || qss_eb=$(command -v qss-edit) || { qss_edit_err="qss-edit not found (cargo build --release)"; return 0; }
+    qss_x=$("$qss_eb" "$qss_dir/$1.png" - < "$2" 2>&1) || qss_edit_err="\${qss_x:-qss-edit failed}"
 }
-hqf_edit() {
-    hqf_has "$1" || return 0
-    hqf_f="$hqf_dir/$1.png"; hqf_s="$hqf_dir/$1.saved.png"
-    HQF_COPY="$hqf_dir/$1.copied.png"; export HQF_COPY
-    satty --filename "$hqf_f" --output-filename "$hqf_s" --early-exit --init-tool brush \\
-        --actions-on-enter save-to-clipboard --copy-command 'tee "$HQF_COPY" | wl-copy --type image/png'
-    if [ -s "$hqf_s" ] && { [ ! -s "$HQF_COPY" ] || [ "$hqf_s" -nt "$HQF_COPY" ]; }; then mv -f "$hqf_s" "$hqf_f"
-    elif [ -s "$HQF_COPY" ]; then mv -f "$HQF_COPY" "$hqf_f"
-    else rm -f "$hqf_f"; fi
-    rm -f "$hqf_s" "$HQF_COPY"
+qss_edit() {
+    qss_has "$1" || return 0
+    qss_f="$qss_dir/$1.png"; qss_s="$qss_dir/$1.saved.png"
+    QSS_COPY="$qss_dir/$1.copied.png"; export QSS_COPY
+    satty --filename "$qss_f" --output-filename "$qss_s" --early-exit --init-tool brush \\
+        --actions-on-enter save-to-clipboard --copy-command 'tee "$QSS_COPY" | wl-copy --type image/png'
+    if [ -s "$qss_s" ] && { [ ! -s "$QSS_COPY" ] || [ "$qss_s" -nt "$QSS_COPY" ]; }; then mv -f "$qss_s" "$qss_f"
+    elif [ -s "$QSS_COPY" ]; then mv -f "$QSS_COPY" "$qss_f"
+    else rm -f "$qss_f"; fi
+    rm -f "$qss_s" "$QSS_COPY"
 }
-# hqf_clip_png I: set hqf_cl to a PNG of image I, for the clipboard and image
-# search. With $hqf_strip it has no metadata (the PNG result if the type is
+# qss_clip_png I: set qss_cl to a PNG of image I, for the clipboard and image
+# search. With $qss_strip it has no metadata (the PNG result if the type is
 # PNG, else a quick stripped PNG).
-hqf_clip_png() {
-    hqf_cl="$hqf_dir/$1.png"
-    [ -n "$hqf_strip" ] || return 0
-    if [ "$hqf_fmt" = PNG ] && hqf_conv "$1"; then hqf_cl=$(hqf_conv_path "$1")
-    elif hqf_find_im && timeout 30 "$hqf_im" "$hqf_dir/$1.png" -strip -quality 10 "PNG:$hqf_dir/$1.clip.png" >/dev/null 2>&1; then
-        hqf_cl="$hqf_dir/$1.clip.png"
+qss_clip_png() {
+    qss_cl="$qss_dir/$1.png"
+    [ -n "$qss_strip" ] || return 0
+    if [ "$qss_fmt" = PNG ] && qss_conv "$1"; then qss_cl=$(qss_conv_path "$1")
+    elif qss_find_im && timeout 30 "$qss_im" "$qss_dir/$1.png" -strip -quality 10 "PNG:$qss_dir/$1.clip.png" >/dev/null 2>&1; then
+        qss_cl="$qss_dir/$1.clip.png"
     fi
 }
-# hqf_copy I DEST: put image I on the clipboard in every form apps paste.
+# qss_copy I DEST: put image I on the clipboard in every form apps paste.
 # Apps only take the types they know, and most only know image/png (a JPEG
 # or WebP alone pastes nothing in Chromium/Electron apps such as Discord).
-# hqf-copy offers them all at once: the chosen type, a PNG, and the file
-# itself (a copy kept like hqf_keep, named like DEST), which apps that take
+# qss-copy offers them all at once: the chosen type, a PNG, and the file
+# itself (a copy kept like qss_keep, named like DEST), which apps that take
 # files (Discord, browsers, file managers) attach in the chosen type.
-# Without hqf-copy: just the PNG, with wl-copy.
-hqf_copy() {
-    hqf_has "$1" || return 0
-    hqf_clip_png "$1"
-    [ -x "$hqf_copy_bin" ] || hqf_copy_bin=$(command -v hqf-copy) || hqf_copy_bin=
-    if [ -n "$hqf_copy_bin" ]; then
-        hqf_ci=
-        if [ "$hqf_fmt" != PNG ] && hqf_conv "$1"; then hqf_ci="$hqf_mime=$(hqf_conv_path "$1")"; fi
-        hqf_keep "$1" "$2" || hqf_p=
-        set -- "image/png=$hqf_cl"
-        [ -z "$hqf_ci" ] || set -- "$hqf_ci" "$@"
-        [ -z "$hqf_p" ] || set -- "$@" --uri "$hqf_p"
-        if "$hqf_copy_bin" "$@"; then hqf_copied=1; return 0; fi
+# Without qss-copy: just the PNG, with wl-copy.
+qss_copy() {
+    qss_has "$1" || return 0
+    qss_clip_png "$1"
+    [ -x "$qss_copy_bin" ] || qss_copy_bin=$(command -v qss-copy) || qss_copy_bin=
+    if [ -n "$qss_copy_bin" ]; then
+        qss_ci=
+        if [ "$qss_fmt" != PNG ] && qss_conv "$1"; then qss_ci="$qss_mime=$(qss_conv_path "$1")"; fi
+        qss_keep "$1" "$2" || qss_p=
+        set -- "image/png=$qss_cl"
+        [ -z "$qss_ci" ] || set -- "$qss_ci" "$@"
+        [ -z "$qss_p" ] || set -- "$@" --uri "$qss_p"
+        if "$qss_copy_bin" "$@"; then qss_copied=1; return 0; fi
     fi
-    if wl-copy --type image/png < "$hqf_cl"; then hqf_copied=1; hqf_copied_png=1; fi
+    if wl-copy --type image/png < "$qss_cl"; then qss_copied=1; qss_copied_png=1; fi
 }
-# hqf_keep I DEST: copy image I (in $hqf_fmt, or PNG if that
+# qss_keep I DEST: copy image I (in $qss_fmt, or PNG if that
 # can't be written) to a per-user folder in /tmp that outlives the scratch
-# dir, named like DEST would be. Sets hqf_p to the new path (no subshell,
-# so hqf_conv can still set hqf_fmt_err).
-hqf_keep() {
-    hqf_p=
-    hqf_kd="\${TMPDIR:-/tmp}/qsshot-$(id -u)"
-    mkdir -p -m 700 "$hqf_kd" 2>/dev/null
+# dir, named like DEST would be. Sets qss_p to the new path (no subshell,
+# so qss_conv can still set qss_fmt_err).
+qss_keep() {
+    qss_p=
+    qss_kd="\${TMPDIR:-/tmp}/qsshot-$(id -u)"
+    mkdir -p -m 700 "$qss_kd" 2>/dev/null
     # Refuse a folder someone else made (or a symlink planted in /tmp)
-    { [ -d "$hqf_kd" ] && [ ! -L "$hqf_kd" ] && [ -O "$hqf_kd" ]; } || return 1
+    { [ -d "$qss_kd" ] && [ ! -L "$qss_kd" ] && [ -O "$qss_kd" ]; } || return 1
     # Every copied image keeps a file here (for pasting it as a file), so
     # drop ones older than a day
-    find "$hqf_kd" -maxdepth 1 -type f -mmin +1440 -delete 2>/dev/null
-    hqf_n=$(basename -- "$2")
-    if hqf_conv "$1"; then hqf_src=$(hqf_conv_path "$1")
-    else hqf_src="$hqf_dir/$1.png"; hqf_n="\${hqf_n%.*}.png"; fi
-    cp -f "$hqf_src" "$hqf_kd/$hqf_n" && hqf_p="$hqf_kd/$hqf_n"
+    find "$qss_kd" -maxdepth 1 -type f -mmin +1440 -delete 2>/dev/null
+    qss_n=$(basename -- "$2")
+    if qss_conv "$1"; then qss_src=$(qss_conv_path "$1")
+    else qss_src="$qss_dir/$1.png"; qss_n="\${qss_n%.*}.png"; fi
+    cp -f "$qss_src" "$qss_kd/$qss_n" && qss_p="$qss_kd/$qss_n"
 }
-# hqf_copy_path I DEST [I DEST ...]: put the files' paths on the clipboard as
+# qss_copy_path I DEST [I DEST ...]: put the files' paths on the clipboard as
 # text, one per line: the saved file, else (Temp, or saving failed) a kept copy.
-hqf_copy_path() {
+qss_copy_path() {
     while [ $# -ge 2 ]; do
-        if hqf_has "$1"; then
-            if [ -s "$hqf_dir/$1.out" ]; then hqf_p=$(cat "$hqf_dir/$1.out")
-            else hqf_keep "$1" "$2" || hqf_p=; fi
-            if [ -z "$hqf_p" ]; then hqf_path_err=1
+        if qss_has "$1"; then
+            if [ -s "$qss_dir/$1.out" ]; then qss_p=$(cat "$qss_dir/$1.out")
+            else qss_keep "$1" "$2" || qss_p=; fi
+            if [ -z "$qss_p" ]; then qss_path_err=1
             else
-                hqf_paths="\${hqf_paths:+$hqf_paths
-}$hqf_p"; hqf_npaths=$((hqf_npaths + 1))
+                qss_paths="\${qss_paths:+$qss_paths
+}$qss_p"; qss_npaths=$((qss_npaths + 1))
             fi
         fi
         shift 2
     done
-    [ -n "$hqf_paths" ] || return 0
-    printf '%s' "$hqf_paths" | wl-copy --type text/plain && hqf_copied=path
+    [ -n "$qss_paths" ] || return 0
+    printf '%s' "$qss_paths" | wl-copy --type text/plain && qss_copied=path
 }
-hqf_lens_restore() {
+qss_lens_restore() {
     # Nothing to put back if no engine needed a paste (no hold ran)
-    [ -n "$hqf_lens_pid" ] || return 0
-    hqf_r=$hqf_paths; [ "$hqf_copied" != link ] || hqf_r=$hqf_links
-    [ -n "$hqf_r" ] || return 0
-    hqf_lens_wait; printf '%s' "$hqf_r" | wl-copy --type text/plain
+    [ -n "$qss_lens_pid" ] || return 0
+    qss_r=$qss_paths; [ "$qss_copied" != link ] || qss_r=$qss_links
+    [ -n "$qss_r" ] || return 0
+    qss_lens_wait; printf '%s' "$qss_r" | wl-copy --type text/plain
 }
-# hqf_convert SRC DST: write SRC in format $hqf_fmt with ImageMagick 7
+# qss_convert SRC DST: write SRC in format $qss_fmt with ImageMagick 7
 # (magick) or 6 (convert). The "FMT:" prefix picks the coder, whatever the
-# file is called. With $hqf_strip, -strip drops all metadata (EXIF, XMP,
+# file is called. With $qss_strip, -strip drops all metadata (EXIF, XMP,
 # comments, profiles, and the dates ImageMagick itself writes into PNGs).
 # Fails if no ImageMagick is installed.
-hqf_im=
-hqf_find_im() { [ -n "$hqf_im" ] || hqf_im=$(command -v magick || command -v convert); }
-hqf_convert() {
-    hqf_find_im || return 1
-    hqf_sx=; [ -z "$hqf_strip" ] || hqf_sx=-strip
+qss_im=
+qss_find_im() { [ -n "$qss_im" ] || qss_im=$(command -v magick || command -v convert); }
+qss_convert() {
+    qss_find_im || return 1
+    qss_sx=; [ -z "$qss_strip" ] || qss_sx=-strip
     # PNG with shrink on: fast zlib level 1 like grim (quality 15) unless
-    # set; hqf_shrink squeezes it afterwards, off the clipboard's path.
+    # set; qss_shrink squeezes it afterwards, off the clipboard's path.
     # Without shrink, ImageMagick's default level keeps the file small.
-    hqf_q=$hqf_quality
-    if [ "$hqf_q" -eq 0 ] && [ "$hqf_fmt" = PNG ] && [ -n "$hqf_opt" ]; then hqf_q=15; fi
-    if [ "$hqf_q" -gt 0 ]; then timeout 60 "$hqf_im" "$1" $hqf_sx -quality "$hqf_q" "$hqf_fmt:$2"
-    else timeout 60 "$hqf_im" "$1" $hqf_sx "$hqf_fmt:$2"; fi
+    qss_q=$qss_quality
+    if [ "$qss_q" -eq 0 ] && [ "$qss_fmt" = PNG ] && [ -n "$qss_opt" ]; then qss_q=15; fi
+    if [ "$qss_q" -gt 0 ]; then timeout 60 "$qss_im" "$1" $qss_sx -quality "$qss_q" "$qss_fmt:$2"
+    else timeout 60 "$qss_im" "$1" $qss_sx "$qss_fmt:$2"; fi
 }
-# hqf_same A B: true if A and B decode to exactly the same pixels.
-hqf_same() {
-    case "$hqf_im" in
-        */magick) hqf_ae=$(timeout 60 "$hqf_im" compare -metric AE "$1" "$2" null: 2>&1) ;;
-        *) hqf_ae=$(timeout 60 compare -metric AE "$1" "$2" null: 2>&1) ;;
+# qss_same A B: true if A and B decode to exactly the same pixels.
+qss_same() {
+    case "$qss_im" in
+        */magick) qss_ae=$(timeout 60 "$qss_im" compare -metric AE "$1" "$2" null: 2>&1) ;;
+        *) qss_ae=$(timeout 60 compare -metric AE "$1" "$2" null: 2>&1) ;;
     esac || return 1
-    case "$hqf_ae" in 0|"0 "*) return 0 ;; *) return 1 ;; esac
+    case "$qss_ae" in 0|"0 "*) return 0 ;; *) return 1 ;; esac
 }
-# hqf_shrink FILE: with $hqf_opt, make FILE (type $hqf_fmt) smaller without
+# qss_shrink FILE: with $qss_opt, make FILE (type $qss_fmt) smaller without
 # changing a single pixel. Tries a few lossless encodings at once and keeps
-# the smallest, only if it is smaller than FILE and hqf_same says every pixel
+# the smallest, only if it is smaller than FILE and qss_same says every pixel
 # matches. Otherwise FILE stays exactly as it was, so it is never bigger.
 #   PNG:  oxipng if installed (it tries every filter and wins), else
 #         ImageMagick at zlib level 9
@@ -1812,185 +1818,185 @@ hqf_same() {
 #         only; the image data is untouched)
 # Other types (lossy WebP/AVIF/HEIC/JXL, QOI, BMP, ...) have no lossless
 # re-encode, so they are left alone.
-hqf_sz0=0; hqf_sz1=0
-hqf_shrink() {
-    [ -n "$hqf_opt" ] && hqf_find_im || return 0
-    hqf_b=$1; hqf_pids=
-    hqf_sx=; [ -z "$hqf_strip" ] || hqf_sx=-strip
-    case "$hqf_fmt" in
+qss_sz0=0; qss_sz1=0
+qss_shrink() {
+    [ -n "$qss_opt" ] && qss_find_im || return 0
+    qss_b=$1; qss_pids=
+    qss_sx=; [ -z "$qss_strip" ] || qss_sx=-strip
+    case "$qss_fmt" in
         PNG)
             if command -v oxipng >/dev/null 2>&1; then
-                timeout 60 oxipng -q -o 2 --out "$hqf_b.c1" "$hqf_b" >/dev/null 2>&1 & hqf_pids="$hqf_pids $!"
+                timeout 60 oxipng -q -o 2 --out "$qss_b.c1" "$qss_b" >/dev/null 2>&1 & qss_pids="$qss_pids $!"
             else
-                timeout 60 "$hqf_im" "$hqf_b" $hqf_sx -quality 95 "PNG:$hqf_b.c1" >/dev/null 2>&1 & hqf_pids="$hqf_pids $!"
+                timeout 60 "$qss_im" "$qss_b" $qss_sx -quality 95 "PNG:$qss_b.c1" >/dev/null 2>&1 & qss_pids="$qss_pids $!"
             fi ;;
         TIFF)
-            timeout 60 "$hqf_im" "$hqf_b" $hqf_sx -compress Zip -define tiff:predictor=2 "TIFF:$hqf_b.c1" >/dev/null 2>&1 & hqf_pids="$hqf_pids $!"
-            timeout 60 "$hqf_im" "$hqf_b" $hqf_sx -compress LZW -define tiff:predictor=2 "TIFF:$hqf_b.c2" >/dev/null 2>&1 & hqf_pids="$hqf_pids $!" ;;
+            timeout 60 "$qss_im" "$qss_b" $qss_sx -compress Zip -define tiff:predictor=2 "TIFF:$qss_b.c1" >/dev/null 2>&1 & qss_pids="$qss_pids $!"
+            timeout 60 "$qss_im" "$qss_b" $qss_sx -compress LZW -define tiff:predictor=2 "TIFF:$qss_b.c2" >/dev/null 2>&1 & qss_pids="$qss_pids $!" ;;
         JPEG)
             if command -v jpegtran >/dev/null 2>&1; then
-                hqf_cp=all; [ -z "$hqf_strip" ] || hqf_cp=none
-                timeout 60 jpegtran -optimize -progressive -copy "$hqf_cp" -outfile "$hqf_b.c1" "$hqf_b" >/dev/null 2>&1 & hqf_pids="$hqf_pids $!"
+                qss_cp=all; [ -z "$qss_strip" ] || qss_cp=none
+                timeout 60 jpegtran -optimize -progressive -copy "$qss_cp" -outfile "$qss_b.c1" "$qss_b" >/dev/null 2>&1 & qss_pids="$qss_pids $!"
             fi ;;
     esac
-    [ -n "$hqf_pids" ] || return 0
+    [ -n "$qss_pids" ] || return 0
     # Only these jobs: a plain "wait" would also wait for Lens's wl-copy
-    wait $hqf_pids
-    hqf_bs=$(wc -c < "$hqf_b"); hqf_sz0=$((hqf_sz0 + hqf_bs)); hqf_best=
-    for hqf_x in "$hqf_b.c1" "$hqf_b.c2"; do
-        [ -s "$hqf_x" ] || continue
-        hqf_xs=$(wc -c < "$hqf_x")
-        if [ "$hqf_xs" -lt "$hqf_bs" ] && hqf_same "$hqf_b" "$hqf_x"; then hqf_best=$hqf_x; hqf_bs=$hqf_xs; fi
+    wait $qss_pids
+    qss_bs=$(wc -c < "$qss_b"); qss_sz0=$((qss_sz0 + qss_bs)); qss_best=
+    for qss_x in "$qss_b.c1" "$qss_b.c2"; do
+        [ -s "$qss_x" ] || continue
+        qss_xs=$(wc -c < "$qss_x")
+        if [ "$qss_xs" -lt "$qss_bs" ] && qss_same "$qss_b" "$qss_x"; then qss_best=$qss_x; qss_bs=$qss_xs; fi
     done
-    [ -z "$hqf_best" ] || mv -f "$hqf_best" "$hqf_b"
-    rm -f "$hqf_b.c1" "$hqf_b.c2"
-    hqf_sz1=$((hqf_sz1 + hqf_bs))
+    [ -z "$qss_best" ] || mv -f "$qss_best" "$qss_b"
+    rm -f "$qss_b.c1" "$qss_b.c2"
+    qss_sz1=$((qss_sz1 + qss_bs))
 }
-# hqf_conv I: make image I (after editing) in $hqf_fmt, once (stripped if
+# qss_conv I: make image I (after editing) in $qss_fmt, once (stripped if
 # asked); later calls reuse the result. For PNG with neither strip
 # nor shrink on there is nothing to do, so it fails and callers use the
 # capture as it is. It also fails when the format can't be written; then
-# callers use the PNG and hqf_fmt_err tells the user.
-hqf_conv_path() { printf '%s' "$hqf_dir/conv-$1.$hqf_ext"; }
-hqf_conv() {
-    if [ "$hqf_fmt" = PNG ] && [ -z "$hqf_strip$hqf_opt" ]; then return 1; fi
-    [ ! -e "$hqf_dir/$1.convfail" ] || return 1
-    [ ! -s "$(hqf_conv_path "$1")" ] || return 0
-    # PNG without strip: a copy of the capture itself, for hqf_shrink_img,
+# callers use the PNG and qss_fmt_err tells the user.
+qss_conv_path() { printf '%s' "$qss_dir/conv-$1.$qss_ext"; }
+qss_conv() {
+    if [ "$qss_fmt" = PNG ] && [ -z "$qss_strip$qss_opt" ]; then return 1; fi
+    [ ! -e "$qss_dir/$1.convfail" ] || return 1
+    [ ! -s "$(qss_conv_path "$1")" ] || return 0
+    # PNG without strip: a copy of the capture itself, for qss_shrink_img,
     # so the result can only get smaller than what grim wrote
-    if [ "$hqf_fmt" = PNG ] && [ -z "$hqf_strip" ]; then cp -f "$hqf_dir/$1.png" "$hqf_dir/$1.tmp"
-    else hqf_convert "$hqf_dir/$1.png" "$hqf_dir/$1.tmp" >/dev/null 2>&1; fi && [ -s "$hqf_dir/$1.tmp" ] && {
-        mv -f "$hqf_dir/$1.tmp" "$(hqf_conv_path "$1")"; return 0
+    if [ "$qss_fmt" = PNG ] && [ -z "$qss_strip" ]; then cp -f "$qss_dir/$1.png" "$qss_dir/$1.tmp"
+    else qss_convert "$qss_dir/$1.png" "$qss_dir/$1.tmp" >/dev/null 2>&1; fi && [ -s "$qss_dir/$1.tmp" ] && {
+        mv -f "$qss_dir/$1.tmp" "$(qss_conv_path "$1")"; return 0
     }
-    rm -f "$hqf_dir/$1.tmp"; : > "$hqf_dir/$1.convfail"
-    [ "$hqf_fmt" = PNG ] || hqf_fmt_err=1
+    rm -f "$qss_dir/$1.tmp"; : > "$qss_dir/$1.convfail"
+    [ "$qss_fmt" = PNG ] || qss_fmt_err=1
     return 1
 }
-# hqf_shrink_img I: shrink image I's converted file in place, once. A
+# qss_shrink_img I: shrink image I's converted file in place, once. A
 # separate step after the clipboard copy (wl-copy has read the file by then),
 # so the clipboard doesn't wait for it.
-hqf_shrink_img() {
-    hqf_has "$1" || return 0
-    [ ! -e "$hqf_dir/$1.shrunk" ] || return 0
-    : > "$hqf_dir/$1.shrunk"
-    if hqf_conv "$1"; then hqf_shrink "$(hqf_conv_path "$1")"; fi
+qss_shrink_img() {
+    qss_has "$1" || return 0
+    [ ! -e "$qss_dir/$1.shrunk" ] || return 0
+    : > "$qss_dir/$1.shrunk"
+    if qss_conv "$1"; then qss_shrink "$(qss_conv_path "$1")"; fi
 }
-# hqf_save I DEST: save image I as DEST in $hqf_fmt. If the format can't be
+# qss_save I DEST: save image I as DEST in $qss_fmt. If the format can't be
 # written, saves "<DEST minus extension>.png" instead.
-hqf_save() {
-    hqf_has "$1" || return 0
-    mkdir -p "$(dirname -- "$2")" || { hqf_save_err=1; return 0; }
-    if hqf_conv "$1"; then hqf_src=$(hqf_conv_path "$1"); hqf_dest=$2
-    elif [ "$hqf_fmt" = PNG ]; then hqf_src="$hqf_dir/$1.png"; hqf_dest=$2
-    else hqf_src="$hqf_dir/$1.png"; hqf_dest="\${2%.*}.png"; fi
-    if cp -f "$hqf_src" "$hqf_dest"; then
-        printf '%s' "$hqf_dest" > "$hqf_dir/$1.out"; hqf_nsaved=$((hqf_nsaved + 1))
-    else hqf_save_err=1; fi
+qss_save() {
+    qss_has "$1" || return 0
+    mkdir -p "$(dirname -- "$2")" || { qss_save_err=1; return 0; }
+    if qss_conv "$1"; then qss_src=$(qss_conv_path "$1"); qss_dest=$2
+    elif [ "$qss_fmt" = PNG ]; then qss_src="$qss_dir/$1.png"; qss_dest=$2
+    else qss_src="$qss_dir/$1.png"; qss_dest="\${2%.*}.png"; fi
+    if cp -f "$qss_src" "$qss_dest"; then
+        printf '%s' "$qss_dest" > "$qss_dir/$1.out"; qss_nsaved=$((qss_nsaved + 1))
+    else qss_save_err=1; fi
 }
-hqf_share() {
-    hqf_has "$1" || return 0
+qss_share() {
+    qss_has "$1" || return 0
     # With temp nothing is saved: send the image in the chosen type anyway
-    hqf_conv "$1" || :
-    if [ -z "$hqf_dev" ]; then
-        hqf_dev=$(timeout 5 kdeconnect-cli -a --id-only 2>/dev/null | head -n 1)
-        [ -n "$hqf_dev" ] || hqf_dev=none
+    qss_conv "$1" || :
+    if [ -z "$qss_dev" ]; then
+        qss_dev=$(timeout 5 kdeconnect-cli -a --id-only 2>/dev/null | head -n 1)
+        [ -n "$qss_dev" ] || qss_dev=none
     fi
-    if [ "$hqf_dev" = none ]; then hqf_share_nodev=1; return 0; fi
-    hqf_p=$(hqf_path "$1")
-    if timeout 10 kdeconnect-cli -d "$hqf_dev" --share "$hqf_p" >/dev/null 2>&1; then
-        hqf_nshared=$((hqf_nshared + 1))
-        case "$hqf_p" in "$hqf_dir"/*) hqf_shared_tmp=1 ;; esac
-    else hqf_share_err=1; fi
+    if [ "$qss_dev" = none ]; then qss_share_nodev=1; return 0; fi
+    qss_p=$(qss_path "$1")
+    if timeout 10 kdeconnect-cli -d "$qss_dev" --share "$qss_p" >/dev/null 2>&1; then
+        qss_nshared=$((qss_nshared + 1))
+        case "$qss_p" in "$qss_dir"/*) qss_shared_tmp=1 ;; esac
+    else qss_share_err=1; fi
 }
-hqf_share_clipboard() {
-    [ "$hqf_nshared" -gt 0 ] || return 0
-    sleep 0.2; timeout 5 kdeconnect-cli -d "$hqf_dev" --send-clipboard >/dev/null 2>&1
+qss_share_clipboard() {
+    [ "$qss_nshared" -gt 0 ] || return 0
+    sleep 0.2; timeout 5 kdeconnect-cli -d "$qss_dev" --send-clipboard >/dev/null 2>&1
 }
-# hqf_lens_image I [PAGE TEMPLATE NAME]...: image search for image I. An
-# engine with a TEMPLATE searches by the uploaded link ($hqf_link) when
+# qss_lens_image I [PAGE TEMPLATE NAME]...: image search for image I. An
+# engine with a TEMPLATE searches by the uploaded link ($qss_link) when
 # there is one; the rest open PAGE, where you paste the image.
-# The image goes to other sites: hqf_clip_png strips its metadata if asked
-hqf_lens_paste_names=; hqf_lens_link_names=
-hqf_lens_image() {
-    hqf_has "$1" || return 0
-    hqf_clip_png "$1"
-    hqf_l=$hqf_cl
+# The image goes to other sites: qss_clip_png strips its metadata if asked
+qss_lens_paste_names=; qss_lens_link_names=
+qss_lens_image() {
+    qss_has "$1" || return 0
+    qss_clip_png "$1"
+    qss_l=$qss_cl
     shift
-    hqf_lurls=; hqf_lnp=0; hqf_ph='{url}'
-    hqf_lenc=; [ -z "$hqf_link" ] || hqf_lenc=$(hqf_urlenc "$hqf_link")
+    qss_lurls=; qss_lnp=0; qss_ph='{url}'
+    qss_lenc=; [ -z "$qss_link" ] || qss_lenc=$(qss_urlenc "$qss_link")
     while [ $# -ge 3 ]; do
-        if [ -n "$2" ] && [ -n "$hqf_lenc" ]; then
-            hqf_lu="\${2%%"$hqf_ph"*}$hqf_lenc\${2#*"$hqf_ph"}"
-            hqf_lens_link_names="\${hqf_lens_link_names:+$hqf_lens_link_names, }$3"
+        if [ -n "$2" ] && [ -n "$qss_lenc" ]; then
+            qss_lu="\${2%%"$qss_ph"*}$qss_lenc\${2#*"$qss_ph"}"
+            qss_lens_link_names="\${qss_lens_link_names:+$qss_lens_link_names, }$3"
         else
-            hqf_lu=$1; hqf_lnp=$((hqf_lnp + 1))
-            hqf_lens_paste_names="\${hqf_lens_paste_names:+$hqf_lens_paste_names, }$3"
+            qss_lu=$1; qss_lnp=$((qss_lnp + 1))
+            qss_lens_paste_names="\${qss_lens_paste_names:+$qss_lens_paste_names, }$3"
         fi
-        hqf_lurls="\${hqf_lurls:+$hqf_lurls
-}$hqf_lu"
+        qss_lurls="\${qss_lurls:+$qss_lurls
+}$qss_lu"
         shift 3
     done
-    if hqf_lens "$hqf_l" "$hqf_lnp" "$hqf_lurls"; then hqf_lensed=1; else hqf_lens_err=1; fi
+    if qss_lens "$qss_l" "$qss_lnp" "$qss_lurls"; then qss_lensed=1; else qss_lens_err=1; fi
 }
-hqf_note() { if [ -n "$hqf_body" ]; then hqf_body="$hqf_body
-$1"; else hqf_body=$1; fi; }
-hqf_notify() {
-    hqf_title=; hqf_body=
-    if [ "$hqf_nsaved" -gt 1 ]; then hqf_title="$hqf_nsaved Screenshots Saved"; hqf_note "Saved to $hqf_pics"
-    elif [ "$hqf_nsaved" -eq 1 ]; then hqf_title="Screenshot Saved"; hqf_note "Saved to $hqf_pics"; fi
-    if [ "$hqf_fmt" != PNG ] && { [ "$hqf_nsaved" -gt 0 ] || { [ -n "$hqf_copied" ] && [ -z "$hqf_ocr_copied" ]; }; }; then
-        if [ "$hqf_nsaved" -eq 0 ] && [ -n "$hqf_copied_png" ]; then hqf_note "Copied as PNG: hqf-copy not found (cargo build --release)"
-        elif [ -n "$hqf_fmt_err" ]; then if hqf_find_im; then hqf_note "PNG used: ImageMagick could not write $hqf_fmt"; else hqf_note "PNG used: ImageMagick is not installed (needed for $hqf_fmt)"; fi
-        else hqf_note "File type: $hqf_ext"; fi
+qss_note() { if [ -n "$qss_body" ]; then qss_body="$qss_body
+$1"; else qss_body=$1; fi; }
+qss_notify() {
+    qss_title=; qss_body=
+    if [ "$qss_nsaved" -gt 1 ]; then qss_title="$qss_nsaved Screenshots Saved"; qss_note "Saved to $qss_pics"
+    elif [ "$qss_nsaved" -eq 1 ]; then qss_title="Screenshot Saved"; qss_note "Saved to $qss_pics"; fi
+    if [ "$qss_fmt" != PNG ] && { [ "$qss_nsaved" -gt 0 ] || { [ -n "$qss_copied" ] && [ -z "$qss_ocr_copied" ]; }; }; then
+        if [ "$qss_nsaved" -eq 0 ] && [ -n "$qss_copied_png" ]; then qss_note "Copied as PNG: qss-copy not found (cargo build --release)"
+        elif [ -n "$qss_fmt_err" ]; then if qss_find_im; then qss_note "PNG used: ImageMagick could not write $qss_fmt"; else qss_note "PNG used: ImageMagick is not installed (needed for $qss_fmt)"; fi
+        else qss_note "File type: $qss_ext"; fi
     fi
-    if [ -n "$hqf_save_err" ]; then hqf_note "Could not save to $hqf_pics"; fi
-    if [ "$hqf_nup" -gt 1 ]; then hqf_note "$hqf_nup images upscaled \${hqf_up_scale}x"
-    elif [ "$hqf_nup" -eq 1 ]; then hqf_note "Upscaled \${hqf_up_scale}x"; fi
-    if [ -n "$hqf_up_err" ]; then hqf_note "Not upscaled: $hqf_up_err"; fi
-    if [ -n "$hqf_edit_err" ]; then hqf_note "Drawings not added: $hqf_edit_err"; fi
-    if [ "$hqf_sz1" -lt "$hqf_sz0" ]; then
-        hqf_note "Shrunk losslessly: $(( (hqf_sz0 - hqf_sz1) * 100 / hqf_sz0 ))% smaller ($((hqf_sz0 / 1024)) KB → $((hqf_sz1 / 1024)) KB)"
+    if [ -n "$qss_save_err" ]; then qss_note "Could not save to $qss_pics"; fi
+    if [ "$qss_nup" -gt 1 ]; then qss_note "$qss_nup images upscaled \${qss_up_scale}x"
+    elif [ "$qss_nup" -eq 1 ]; then qss_note "Upscaled \${qss_up_scale}x"; fi
+    if [ -n "$qss_up_err" ]; then qss_note "Not upscaled: $qss_up_err"; fi
+    if [ -n "$qss_edit_err" ]; then qss_note "Drawings not added: $qss_edit_err"; fi
+    if [ "$qss_sz1" -lt "$qss_sz0" ]; then
+        qss_note "Shrunk losslessly: $(( (qss_sz0 - qss_sz1) * 100 / qss_sz0 ))% smaller ($((qss_sz0 / 1024)) KB → $((qss_sz1 / 1024)) KB)"
     fi
     # OCR already showed its own "Text copied" preview, and the image is no
     # longer on the clipboard, so say nothing about the clipboard here
-    if [ -n "$hqf_ocr_copied" ]; then :
-    elif [ -n "$hqf_path_err" ] && [ -z "$hqf_copied" ]; then hqf_note "Path not copied: could not keep the file in \${TMPDIR:-/tmp}"
-    elif [ "$hqf_copied" = link ]; then
-        if [ "$hqf_nlinks" -gt 1 ]; then hqf_note "$hqf_nlinks links copied to clipboard"; else hqf_note "Link copied to clipboard"; fi
-        [ -n "$hqf_title" ] || hqf_title="Screenshot Uploaded"
-    elif [ "$hqf_copied" = path ]; then
-        if [ "$hqf_npaths" -gt 1 ]; then hqf_note "$hqf_npaths paths copied to clipboard"; else hqf_note "Path copied to clipboard"; fi
-        [ -n "$hqf_title" ] || hqf_title="Screenshot Path Copied"
-    elif [ -n "$hqf_copied" ]; then
-        if [ "$hqf_ncap" -gt 1 ]; then hqf_note "Focused monitor copied to clipboard"; else hqf_note "Copied to clipboard"; fi
-        [ -n "$hqf_title" ] || hqf_title="Screenshot Copied"
+    if [ -n "$qss_ocr_copied" ]; then :
+    elif [ -n "$qss_path_err" ] && [ -z "$qss_copied" ]; then qss_note "Path not copied: could not keep the file in \${TMPDIR:-/tmp}"
+    elif [ "$qss_copied" = link ]; then
+        if [ "$qss_nlinks" -gt 1 ]; then qss_note "$qss_nlinks links copied to clipboard"; else qss_note "Link copied to clipboard"; fi
+        [ -n "$qss_title" ] || qss_title="Screenshot Uploaded"
+    elif [ "$qss_copied" = path ]; then
+        if [ "$qss_npaths" -gt 1 ]; then qss_note "$qss_npaths paths copied to clipboard"; else qss_note "Path copied to clipboard"; fi
+        [ -n "$qss_title" ] || qss_title="Screenshot Path Copied"
+    elif [ -n "$qss_copied" ]; then
+        if [ "$qss_ncap" -gt 1 ]; then qss_note "Focused monitor copied to clipboard"; else qss_note "Copied to clipboard"; fi
+        [ -n "$qss_title" ] || qss_title="Screenshot Copied"
     fi
-    if [ "$hqf_nshared" -gt 1 ]; then hqf_note "$hqf_nshared sent to phone"
-    elif [ "$hqf_nshared" -eq 1 ]; then hqf_note "Sent to phone"; fi
-    if [ -n "$hqf_share_nodev" ]; then hqf_note "Not shared: no reachable KDE Connect device"; fi
-    if [ -n "$hqf_share_err" ]; then hqf_note "Sharing to phone failed"; fi
-    if [ "$hqf_nlinks" -gt 0 ]; then
-        [ -n "$hqf_title" ] || hqf_title="Screenshot Uploaded"
-        if [ "$hqf_nlinks" -gt 1 ]; then hqf_note "$hqf_nlinks uploaded, links expire in $hqf_expiry:"; else hqf_note "Uploaded, link expires in $hqf_expiry:"; fi
-        hqf_note "$hqf_links"
+    if [ "$qss_nshared" -gt 1 ]; then qss_note "$qss_nshared sent to phone"
+    elif [ "$qss_nshared" -eq 1 ]; then qss_note "Sent to phone"; fi
+    if [ -n "$qss_share_nodev" ]; then qss_note "Not shared: no reachable KDE Connect device"; fi
+    if [ -n "$qss_share_err" ]; then qss_note "Sharing to phone failed"; fi
+    if [ "$qss_nlinks" -gt 0 ]; then
+        [ -n "$qss_title" ] || qss_title="Screenshot Uploaded"
+        if [ "$qss_nlinks" -gt 1 ]; then qss_note "$qss_nlinks uploaded, links expire in $qss_expiry:"; else qss_note "Uploaded, link expires in $qss_expiry:"; fi
+        qss_note "$qss_links"
     fi
-    if [ -n "$hqf_upload_err" ]; then hqf_note "Upload failed: $hqf_upload_err"; fi
-    if [ -n "$hqf_lensed" ]; then
-        [ -z "$hqf_lens_link_names" ] || hqf_note "Image search by link: $hqf_lens_link_names"
-        [ -z "$hqf_lens_paste_names" ] || hqf_note "Image search opened ($hqf_lens_paste_names): press Ctrl+V in each"
+    if [ -n "$qss_upload_err" ]; then qss_note "Upload failed: $qss_upload_err"; fi
+    if [ -n "$qss_lensed" ]; then
+        [ -z "$qss_lens_link_names" ] || qss_note "Image search by link: $qss_lens_link_names"
+        [ -z "$qss_lens_paste_names" ] || qss_note "Image search opened ($qss_lens_paste_names): press Ctrl+V in each"
     fi
-    if [ -n "$hqf_lens_err" ]; then hqf_note "Could not open image search"; fi
+    if [ -n "$qss_lens_err" ]; then qss_note "Could not open image search"; fi
     # A prefilled page shows itself; only say so when a paste is needed
-    if [ -n "$hqf_translated" ] && [ -n "$hqf_tr_paste" ]; then hqf_note "$hqf_tr_name opened: press Ctrl+V to translate the text"; fi
-    if [ -n "$hqf_tr_err" ]; then hqf_note "Could not open $hqf_tr_name"; fi
-    [ -n "$hqf_body" ] || return 0
-    [ -n "$hqf_title" ] || hqf_title="Screenshot"
-    if [ -s "$hqf_dir/$hqf_focus.out" ]; then
-        hqf_p=$(cat "$hqf_dir/$hqf_focus.out")
-        notify-send -a HyprQuickFrame -i "$hqf_p" -h "string:image-path:$hqf_p" "$hqf_title" "$hqf_body"
-    else notify-send -a HyprQuickFrame "$hqf_title" "$hqf_body"; fi
+    if [ -n "$qss_translated" ] && [ -n "$qss_tr_paste" ]; then qss_note "$qss_tr_name opened: press Ctrl+V to translate the text"; fi
+    if [ -n "$qss_tr_err" ]; then qss_note "Could not open $qss_tr_name"; fi
+    [ -n "$qss_body" ] || return 0
+    [ -n "$qss_title" ] || qss_title="Screenshot"
+    if [ -s "$qss_dir/$qss_focus.out" ]; then
+        qss_p=$(cat "$qss_dir/$qss_focus.out")
+        notify-send -a HyprQuickFrame -i "$qss_p" -h "string:image-path:$qss_p" "$qss_title" "$qss_body"
+    else notify-send -a HyprQuickFrame "$qss_title" "$qss_body"; fi
 }
-hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
+qss_linger() { if [ -n "$qss_shared_tmp" ]; then sleep 3; fi; }
 `
 
     property string _pendingCmd: ""
@@ -2028,7 +2034,7 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
             return;
         }
         const outs = Quickshell.screens.map((sc) => shellEscape(sc.name)).join(" ");
-        stillProcess.command = ["sh", "-c", root.cursorFns + `hqf_mons=${shellEscape(monitorTable())}\n` + root.stillCmd(outs)];
+        stillProcess.command = ["sh", "-c", root.cursorFns + `qss_mons=${shellEscape(monitorTable())}\n` + root.stillCmd(outs)];
         stillProcess.running = true;
     }
 
@@ -2049,8 +2055,8 @@ r=\${XDG_RUNTIME_DIR:-/tmp}
 # Stills left by a run that was killed before its cleaner could start
 find "$r" -maxdepth 1 -name 'qsshot-still.*' -user "$(id -u)" -mmin +10 -exec rm -rf {} + 2>/dev/null
 d=$(mktemp -d "$r/qsshot-still.XXXXXX") || exit 1
-hqf_dir=$d; hqf_keep=
-trap 'hqf_cursor_show; [ -n "$hqf_keep" ] || rm -rf "$d"' EXIT; trap 'exit 130' HUP INT TERM
+qss_dir=$d; qss_keep=
+trap 'qss_cursor_show; [ -n "$qss_keep" ] || rm -rf "$d"' EXIT; trap 'exit 130' HUP INT TERM
 box=
 set -- $(hyprctl cursorpos 2>/dev/null | tr -d ,)
 if [ $# -eq 2 ]; then
@@ -2061,23 +2067,23 @@ if [ $# -eq 2 ]; then
         x2=$((cx + 72 < x + w ? cx + 72 : x + w)); y2=$((cy + 72 < y + h ? cy + 72 : y + h))
         box="$x1,$y1 $((x2 - x1))x$((y2 - y1))"
     done <<EOF
-$hqf_mons
+$qss_mons
 EOF
 fi
-hqf_grab() { p=; for o in ${outs}; do timeout 5 grim -t ppm -o "$o" "$d/$1-$o.ppm" & p="$p $!"; done; wait $p; }
+qss_grab() { p=; for o in ${outs}; do timeout 5 grim -t ppm -o "$o" "$d/$1-$o.ppm" & p="$p $!"; done; wait $p; }
 bp=; [ -z "$box" ] || { timeout 2 grim -t ppm -g "$box" "$d/patch.ppm" & bp=$!; }
-hqf_grab c; [ -z "$bp" ] || wait "$bp" || box=
-hqf_cursor_hide
-hqf_grab n
+qss_grab c; [ -z "$bp" ] || wait "$bp" || box=
+qss_cursor_hide
+qss_grab n
 if [ -n "$box" ]; then
     timeout 2 grim -t ppm -g "$box" "$d/b1.ppm" && sleep 0.06 && timeout 2 grim -t ppm -g "$box" "$d/b2.ppm" \
         && cmp -s "$d/b1.ppm" "$d/b2.ppm" || box=
     rm -f "$d/b1.ppm" "$d/b2.ppm"
 fi
-hqf_cursor_show
+qss_cursor_show
 for o in ${outs}; do [ -s "$d/c-$o.ppm" ] && [ -s "$d/n-$o.ppm" ] || exit 1; done
 # Quickshell kills its children on exit, so the cleaner runs detached
-setsid -f sh -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done; rm -rf "$2"' sh "$PPID" "$d" </dev/null >/dev/null 2>&1 && hqf_keep=1
+setsid -f sh -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done; rm -rf "$2"' sh "$PPID" "$d" </dev/null >/dev/null 2>&1 && qss_keep=1
 echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 `;
     }
@@ -2150,7 +2156,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 
         stdout: SplitParser {
             onRead: (line) => {
-                if (line === "hqf:captured") {
+                if (line === "qss:captured") {
                     if (root.hideAfterCapture)
                         root.overlaysVisible = false;
                 } else if (line.trim()) {

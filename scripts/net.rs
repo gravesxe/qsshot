@@ -3,7 +3,7 @@
 // This source code is licensed under the MIT license found in the
 // LICENSE file in the root directory of this source tree.
 
-//! HTTP setup shared by hqf-ocr and hqf-upload: an agent with per-operation
+//! HTTP setup shared by qss-ocr and qss-upload: an agent with per-operation
 //! timeouts that honours http_proxy / https_proxy / no_proxy with the same
 //! rules as Python's urllib (lowercase variable wins, no_proxy can exclude
 //! hosts, domains and ports, "*" turns the proxy off).
@@ -20,6 +20,15 @@ fn env_any_case(name: &str) -> Option<String> {
     [name.to_lowercase(), name.to_uppercase()]
         .iter()
         .find_map(|k| env::var(k).ok().filter(|v| !v.is_empty()))
+}
+
+/// A QSS_* setting, or its old HQF_* name (the tools were called hqf-*
+/// before the rename; old setups keep working). Empty counts as unset.
+pub fn qss_env(name: &str) -> Option<String> {
+    let old = name.strip_prefix("QSS_").map(|rest| format!("HQF_{rest}"));
+    std::iter::once(name.to_string())
+        .chain(old)
+        .find_map(|k| env::var(k).ok().filter(|v| !v.trim().is_empty()))
 }
 
 /// Whether `authority` (host or host:port) is excluded by a no_proxy list.

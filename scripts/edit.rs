@@ -1,11 +1,11 @@
-//! hqf-edit: draw the overlay's annotations (arrows, boxes) into a screenshot.
+//! qss-edit: draw the overlay's annotations (arrows, boxes) into a screenshot.
 //!
 //! The overlay lets the user draw on the selected area before the capture.
 //! It keeps the list of shapes (and undo/redo); after the capture (and the
 //! upscale step) the pipeline runs this once to burn them into the PNG, so
 //! they come out sharp at the image's own size.
 //!
-//! Usage: hqf-edit IMAGE.png JSON
+//! Usage: qss-edit IMAGE.png JSON
 //!   JSON: {"w": W, "h": H, "ops": [OP, ...]}  ("-" = read it from stdin)
 //!     w, h   size of the selected area in overlay (logical) pixels; the
 //!            image may be bigger (scaled monitor, upscale), so every
@@ -49,7 +49,7 @@ use tiny_skia::{
 /// Same default as [edit] font in config.toml
 const DEFAULT_FONT: &str = "Atkinson Hyperlegible Next";
 
-const USAGE: &str = "usage: hqf-edit IMAGE.png JSON  (JSON or - for stdin)";
+const USAGE: &str = "usage: qss-edit IMAGE.png JSON  (JSON or - for stdin)";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum BoxStyle {
@@ -669,7 +669,7 @@ fn main() -> ExitCode {
     let json = if json == "-" {
         let mut s = String::new();
         if let Err(e) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut s) {
-            eprintln!("hqf-edit: cannot read stdin: {e}");
+            eprintln!("qss-edit: cannot read stdin: {e}");
             return ExitCode::from(2);
         }
         s
@@ -679,7 +679,7 @@ fn main() -> ExitCode {
     match run(image, &json) {
         Ok(()) => ExitCode::SUCCESS,
         Err((code, msg)) => {
-            eprintln!("hqf-edit: {msg}");
+            eprintln!("qss-edit: {msg}");
             ExitCode::from(code)
         }
     }
@@ -933,7 +933,7 @@ mod tests {
 
     #[test]
     fn file_round_trip() {
-        let dir = std::env::temp_dir().join(format!("hqf-edit-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qss-edit-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.png");
         let path = path.to_str().unwrap();

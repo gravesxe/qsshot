@@ -95,7 +95,7 @@ With Edit on, the area you pick stays on screen instead of being captured. This 
 - `esc` first lets go of the picked shape, then drops the area (a right click drops it too). One more `esc` quits.
 - The bar stays up while you draw, so you can still change options (file type, clipboard, Upload, ...). Editor keys win over the overlay's keys while you draw: `a`, `r`, `d`, `l` and `t` pick editor tools, so click the bar for All, Region, Lens or Temp. Picking another mode on the bar (Window, ...) or turning Edit off drops the area. `s` starts again on the whole monitor.
 
-The shapes are drawn into the image by the `hqf-edit` helper after the capture and after Upscale, at the image's own size, so they stay sharp. How new shapes start out is in `[edit]`. What you pick with the pills lasts until the overlay closes and is never saved:
+The shapes are drawn into the image by the `qss-edit` helper after the capture and after Upscale, at the image's own size, so they stay sharp. How new shapes start out is in `[edit]`. What you pick with the pills lasts until the overlay closes and is never saved:
 
 ```toml
 [edit]
@@ -144,13 +144,13 @@ Temp keeps nothing in `~/Pictures`. Upload, Lens and OCR still work with Temp; t
 3. `imagemagick`
 4. `wl-clipboard`
 5. `libnotify`
-6. The `hqf-edit` helper (for Edit; built with the others), or `satty` or `gradia` if you set `annotationTool` to them
+6. The `qss-edit` helper (for Edit; built with the others), or `satty` or `gradia` if you set `annotationTool` to them
 7. `kdeconnect` (optional, for Share)
 8. `xdg-utils` (optional, for Lens)
 9. `oxipng` and `jpegtran` (from libjpeg-turbo) (optional, for smaller PNG and JPEG files)
-10. The `hqf-copy` helper (recommended, so JPG, WebP and other types paste in every app; without it the clipboard gets a PNG). Build it with `cargo build --release` in the repo (the Nix package ships it).
-11. The `hqf-upload` helper (optional, for Upload). Built with the others.
-12. A vision model and the `hqf-ocr` helper (optional, for OCR). Build the helper with `cargo build --release` in the repo (the Nix package ships it). For the default, install [Ollama](https://ollama.com) 0.13 or newer, then run `ollama pull deepseek-ocr:3b`.
+10. The `qss-copy` helper (recommended, so JPG, WebP and other types paste in every app; without it the clipboard gets a PNG). Build it with `cargo build --release` in the repo (the Nix package ships it).
+11. The `qss-upload` helper (optional, for Upload). Built with the others.
+12. A vision model and the `qss-ocr` helper (optional, for OCR). Build the helper with `cargo build --release` in the repo (the Nix package ships it). For the default, install [Ollama](https://ollama.com) 0.13 or newer, then run `ollama pull deepseek-ocr:3b`.
 13. `upscayl-bin` (optional, for Upscale): the `upscayl-ncnn` package (nixpkgs; the Nix package ships it), or the one inside the Upscayl app. Needs a Vulkan GPU driver.
 
 ## Installation
@@ -176,7 +176,7 @@ ln -s ~/.local/share/qsshot/bin/qsshot ~/.local/bin/qsshot
 qsshot
 ```
 
-For pasting in any file type, Upload, OCR and the Noctalia theme sync, build the Rust helpers once (needs `cargo`). The overlay finds `target/release/hqf-copy`, `hqf-upload` and `hqf-ocr` on its own:
+For pasting in any file type, Upload, OCR and the Noctalia theme sync, build the Rust helpers once (needs `cargo`). The overlay finds `target/release/qss-copy`, `qss-upload` and `qss-ocr` on its own:
 
 ```bash
 cd ~/.local/share/qsshot && cargo build --release
@@ -397,7 +397,7 @@ Other:
   -h, --help           show the help
 ```
 
-`screen`, `all` and `all-separate` capture straight away with no click. Options win over the `HQF_MODE` and `HQF_ACTION` environment variables.
+`screen`, `all` and `all-separate` capture straight away with no click. Options win over the `QSS_MODE` and `QSS_ACTION` environment variables.
 
 ```bash
 qsshot                        # open the overlay
@@ -415,7 +415,7 @@ qsshot --ratio 9:16           # region locked to 9:16 (a phone story)
 qsshot -t -o --upscale auto   # region, upscaled if small, copy the text
 ```
 
-It finds Quickshell as `quickshell`, `qs` or `noctalia-qs`, and finds `shell.qml` next to itself, in `~/.config/quickshell/HyprQuickFrame`, or in `/usr/share/qsshot`. Set `HQF_DIR` if yours lives elsewhere.
+It finds Quickshell as `quickshell`, `qs` or `noctalia-qs`, and finds `shell.qml` next to itself, in `~/.config/quickshell/HyprQuickFrame`, or in `/usr/share/qsshot`. Set `QSS_DIR` if yours lives elsewhere.
 
 ## Hyprland keybinds
 
@@ -471,7 +471,7 @@ bind = SUPER CTRL, P, exec, qsshot -e -s
 bind = SUPER CTRL, A, exec, qsshot -e -t -s -l -o
 ```
 
-The launcher is just a wrapper. These env vars do the same thing and still work: `HQF_MODE` (`region`, `window`, `screen`, `allCombined`, `allSeparate`) and `HQF_ACTION` (any mix of `edit`, `temp`, `share`, `lens`, `ocr`).
+The launcher is just a wrapper. These env vars do the same thing and still work: `QSS_MODE` (`region`, `window`, `screen`, `allCombined`, `allSeparate`) and `QSS_ACTION` (any mix of `edit`, `temp`, `share`, `lens`, `ocr`).
 
 ## Configuration
 
@@ -533,7 +533,7 @@ The bar sits at the bottom of the screen by default. Move it to another edge:
 barPosition = "left"   # "bottom", "top", "left" or "right"
 ```
 
-On the left or right it stands upright, one tab per row. The pills go on the side facing the middle of the screen, the action toggles above and below it, and hover tips open towards the middle. `bottomMargin` is the distance from whichever edge it is on. `--bar top` (or `HQF_BAR=top`) sets it for one run.
+On the left or right it stands upright, one tab per row. The pills go on the side facing the middle of the screen, the action toggles above and below it, and hover tips open towards the middle. `bottomMargin` is the distance from whichever edge it is on. `--bar top` (or `QSS_BAR=top`) sets it for one run.
 
 ### Freeze
 
@@ -541,7 +541,7 @@ By default the overlay shows a still of each monitor, so a video, a game or a me
 
 ### Cursor
 
-Screenshots leave the mouse cursor out by default. Show keeps it: the cursor as it was when you started qsshot, with its real shape (arrow, hand, text bar) and in its real spot. The crosshair you drag with never ends up in the shot. The **Cursor** pill above the bar (or `p`) switches between Hide and Show for this screenshot only, and the overlay shows you which one you get. `cursor = true` in `config.toml` makes Show the default; `--cursor show` (or `HQF_CURSOR=show`) sets it for one run.
+Screenshots leave the mouse cursor out by default. Show keeps it: the cursor as it was when you started qsshot, with its real shape (arrow, hand, text bar) and in its real spot. The crosshair you drag with never ends up in the shot. The **Cursor** pill above the bar (or `p`) switches between Hide and Show for this screenshot only, and the overlay shows you which one you get. `cursor = true` in `config.toml` makes Show the default; `--cursor show` (or `QSS_CURSOR=show`) sets it for one run.
 
 How it works: Hyprland can draw the cursor into every capture, even when grim asks it not to (seen on Hyprland 0.57 with NVIDIA). So when qsshot opens it grabs each monitor twice before the overlay appears: once as is, and once with Hyprland's `cursor:invisible` turned on. The screenshot is cut from these grabs, the same ones the overlay shows, so the live cursor never matters and nothing blinks when you capture. If the screen around the cursor is still, Show only adds the cursor on top of the clean grab, so switching Hide and Show changes nothing else. Over something moving (a video), Show uses the whole first grab instead, so the picture can differ a little between the two.
 
@@ -559,7 +559,7 @@ A cursor that a game draws itself (Roblox, for example) is part of the window an
 ratio = "free"
 ```
 
-In region mode a **Ratio** pill shows above the bar. Click it (or press `shift + R`) to pick Free, 1:1, 4:3, 3:2, 16:9, 21:9, 3:4, 2:3, 9:16 or 4:5 for this screenshot. Picking one switches to region mode. `--ratio 9:16` (or `HQF_RATIO=9:16`) sets the starting value for one run. Any `W:H` works in `config.toml` and `--ratio`, such as `1.91:1`.
+In region mode a **Ratio** pill shows above the bar. Click it (or press `shift + R`) to pick Free, 1:1, 4:3, 3:2, 16:9, 21:9, 3:4, 2:3, 9:16 or 4:5 for this screenshot. Picking one switches to region mode. `--ratio 9:16` (or `QSS_RATIO=9:16`) sets the starting value for one run. Any `W:H` works in `config.toml` and `--ratio`, such as `1.91:1`.
 
 With a ratio on, the box is the biggest one of that ratio inside what you drag, anchored where you pressed. With `clickCapture` on, a click without a drag takes the biggest box of that ratio, centred on the monitor. Whole-number ratios grow in whole steps (16:9 in steps of 16×9 pixels), so the file is exactly that ratio at scale 1 and 2. At a fractional scale it can be off by a pixel.
 
@@ -587,7 +587,7 @@ sizeGradientSpeed = 1
 sizeColor = "#ffffff"
 ```
 
-While you drag, the region's size (`1153 × 576`) shows above it. It appears once the box is at least `minSize` wide and tall, the smallest region that can be captured. By default bands of `sizeColor` (white) and the accent colour slide through the numbers. Set `sizeGradient = false` for plain numbers in `sizeColor`. `--size-gradient off` (or `HQF_SIZE_GRADIENT=off`) turns the bands off for one run, `on` turns them on. `--size-gradient-speed 2` (or `HQF_SIZE_GRADIENT_SPEED=2`) sets the speed for one run.
+While you drag, the region's size (`1153 × 576`) shows above it. It appears once the box is at least `minSize` wide and tall, the smallest region that can be captured. By default bands of `sizeColor` (white) and the accent colour slide through the numbers. Set `sizeGradient = false` for plain numbers in `sizeColor`. `--size-gradient off` (or `QSS_SIZE_GRADIENT=off`) turns the bands off for one run, `on` turns them on. `--size-gradient-speed 2` (or `QSS_SIZE_GRADIENT_SPEED=2`) sets the speed for one run.
 
 ### File type
 
@@ -603,7 +603,7 @@ quality = 0
 
 The **Type** button above the bar (or `f`) shows the current type and opens a picker with the 20 most common types. Types your ImageMagick can't write are greyed out. Use the arrow keys and `Enter`, or click; `Esc` or right-click closes it. The pick applies to this screenshot only. The next one starts from the `config.toml` default again, so the config stays the one place that sets it (Home Manager included).
 
-`--format` (or `HQF_FORMAT`) sets the starting type for one run, for example in a keybind.
+`--format` (or `QSS_FORMAT`) sets the starting type for one run, for example in a keybind.
 
 The type applies to the saved file and to the clipboard, so Temp copies in it too (see [Pasting in any app](#pasting-in-any-app)). Screenshots are captured as PNG and converted with ImageMagick, which can write `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `qoi`, `tiff`, `bmp`, `exr` and many more. Run `magick -list format` to see yours; a `w` in the Mode column means it can write that type.
 
@@ -619,7 +619,7 @@ An app asks the clipboard for the types it knows, and most only know PNG. Chromi
 
 The file is a copy kept in `$TMPDIR/qsshot-<uid>/` (`/tmp/...` by default), private to you, since the temp directory is gone once the capture ends. Copies older than a day are removed. Text boxes don't get a `file://` path: only the image and file types are offered.
 
-This needs the `hqf-copy` helper (see [Requirements](#requirements)), because `wl-copy` offers only one type. Without it the clipboard gets just the PNG. Image search always pastes a PNG; browsers turn any pasted image into PNG anyway.
+This needs the `qss-copy` helper (see [Requirements](#requirements)), because `wl-copy` offers only one type. Without it the clipboard gets just the PNG. Image search always pastes a PNG; browsers turn any pasted image into PNG anyway.
 
 ### Clipboard: image, path, text or none
 
@@ -629,7 +629,7 @@ This needs the `hqf-copy` helper (see [Requirements](#requirements)), because `w
 clipboard = "image"
 ```
 
-The **Clipboard** button next to Type (or `c`) cycles Image → Path → None for this screenshot only. `--clipboard path` (or `HQF_CLIPBOARD=path`) sets the starting value for one run.
+The **Clipboard** button next to Type (or `c`) cycles Image → Path → None for this screenshot only. `--clipboard path` (or `QSS_CLIPBOARD=path`) sets the starting value for one run.
 
 None copies nothing and only saves. It can't be picked while Temp or Lens is on: with Temp nothing would be kept at all, and image search needs the image on the clipboard to paste. Turning Temp or Lens on while None is set switches it to Image, and it stays Image if you turn them off again. With OCR on, None copies nothing at all; the text is only in the preview.
 
@@ -654,7 +654,7 @@ randomName = false
 
 Screenshots are named `screenshot-<date>_<time>` by default (with the monitor name added for `shift + a`). With `randomName` on they get 5 to 10 random letters and digits instead, such as `k3v9x0q.jpg`, so the name says nothing about when you took it. This applies to the saved file, the file on the clipboard (what Discord or a browser shows when you paste it) and a copied path, Temp included. With `shift + a` each monitor gets its own name.
 
-The **Name** button, first in the row above the bar (or `n`), switches between Date and Random for this screenshot only. `--name random` (or `HQF_NAME=random`) sets the starting value for one run. The post-save hook's `%t` placeholder is still the date and time.
+The **Name** button, first in the row above the bar (or `n`), switches between Date and Random for this screenshot only. `--name random` (or `QSS_NAME=random`) sets the starting value for one run. The post-save hook's `%t` placeholder is still the date and time.
 
 ### Metadata and lossless shrinking
 
@@ -666,7 +666,7 @@ stripMetadata = true
 optimise = true
 ```
 
-**Metadata.** A plain grim capture has none, but ImageMagick writes the capture date and time into PNGs, and an editor may add its own tags. With `stripMetadata` on, everything that leaves the app has them removed: the saved file, the clipboard, KDE Connect, the upload and the image you paste into image search. The **Metadata** button next to Clipboard (or `m`) switches between Strip and Keep for this screenshot only. `--metadata keep` (or `HQF_METADATA=keep`) sets the starting value for one run.
+**Metadata.** A plain grim capture has none, but ImageMagick writes the capture date and time into PNGs, and an editor may add its own tags. With `stripMetadata` on, everything that leaves the app has them removed: the saved file, the clipboard, KDE Connect, the upload and the image you paste into image search. The **Metadata** button next to Clipboard (or `m`) switches between Strip and Keep for this screenshot only. `--metadata keep` (or `QSS_METADATA=keep`) sets the starting value for one run.
 
 **Lossless shrinking.** With `optimise` on, each file is re-encoded in a few lossless ways, and the smallest one is kept, but only if it is smaller than the normal file _and_ ImageMagick confirms every pixel is identical. If neither holds, the normal file is kept as it is, so a file never gets bigger or changes how it looks. What it tries:
 
@@ -702,7 +702,7 @@ Install `upscayl-ncnn` (it brings the Real-ESRGAN models), or point `bin` at the
 
 The model guesses detail that isn't in the image. Text usually comes out cleaner, but a letter can come out changed, so check anything that matters. If upscayl-bin is missing or fails, the screenshot carries on at its normal size.
 
-The **Upscale** pill above the bar (or `x`) cycles Off → Auto → On for this screenshot only. `--upscale auto` (or `HQF_UPSCALE=auto`) sets the starting value for one run.
+The **Upscale** pill above the bar (or `x`) cycles Off → Auto → On for this screenshot only. `--upscale auto` (or `QSS_UPSCALE=auto`) sets the starting value for one run.
 
 ### Upload
 
@@ -718,7 +718,7 @@ expiry = "24h"
 
 The screenshot is uploaded in the chosen file type, with its file name, and the link goes on the clipboard. Paste it in Discord or any chat and it shows as an embed. The notification shows the link and when it expires.
 
-While Upload is on, a **Keep** pill joins the row above the bar. Click it to cycle 1h → 12h → 24h → 72h for this screenshot. `--expiry 1h` (or `HQF_EXPIRY=1h`) sets the starting value for one run.
+While Upload is on, a **Keep** pill joins the row above the bar. Click it to cycle 1h → 12h → 24h → 72h for this screenshot. `--expiry 1h` (or `QSS_EXPIRY=1h`) sets the starting value for one run.
 
 - The Clipboard pill starts on **Link**. You can still switch it to Image or Path; the link is then only in the notification.
 - With Temp, nothing is saved, but the upload still happens.
@@ -751,7 +751,7 @@ timeout = 120
 
 Fields and headers can use `{expiry}` (`24h`), `{hours}` (`24`), `{seconds}` (`86400`) and `{env:NAME}` (an environment variable). Keep tokens in an environment variable rather than in `config.toml`, which is a world-readable file in the Nix store with Home Manager. Not every host deletes files after the expiry: that depends on the host, not on this setting.
 
-The upload uses `http_proxy`, `https_proxy` and `no_proxy` like OCR does. It needs the `hqf-upload` helper (see [Requirements](#requirements)).
+The upload uses `http_proxy`, `https_proxy` and `no_proxy` like OCR does. It needs the `qss-upload` helper (see [Requirements](#requirements)).
 
 ### Image search
 
@@ -774,7 +774,7 @@ engines = ["google"]
 | Sogou              | `sogou`        | click the camera icon, then `ctrl + V`   | searches by link |
 | Shutterstock       | `shutterstock` | click "Search by image", then `ctrl + V` | same as without  |
 
-With Lens on, a **Search** button joins the pills above the bar and shows the engines (`Google Lens`, `Yandex +2`, `All`). Click it (or press `shift + L`) to open a list where you can tick any number of engines, or All. Arrow keys or `Tab` move, `Space` ticks, `Enter` confirms (and turns Lens on, if `shift + L` opened the list), `Esc` or right-click closes. The choice applies to this screenshot only; the next one starts from `config.toml` again. `--engines google,yandex` (or `HQF_ENGINES`) sets the starting list for one run.
+With Lens on, a **Search** button joins the pills above the bar and shows the engines (`Google Lens`, `Yandex +2`, `All`). Click it (or press `shift + L`) to open a list where you can tick any number of engines, or All. Arrow keys or `Tab` move, `Space` ticks, `Enter` confirms (and turns Lens on, if `shift + L` opened the list), `Esc` or right-click closes. The choice applies to this screenshot only; the next one starts from `config.toml` again. `--engines google,yandex` (or `QSS_ENGINES`) sets the starting list for one run.
 
 The image stays on the clipboard until you copy something else, so you can paste it in every page, and again later. Two cases need the clipboard back afterwards:
 
@@ -823,7 +823,7 @@ With `tidy` on (the default) the text is also tidied, line by line:
 Set `tidy = false` to get the model's text as it is. To test a model without opening the overlay:
 
 ```bash
-HQF_OCR_MODEL=qwen2.5vl:7b target/release/hqf-ocr some-image.png   # or hqf-ocr from the Nix package
+QSS_OCR_MODEL=qwen2.5vl:7b target/release/qss-ocr some-image.png   # or qss-ocr from the Nix package
 ```
 
 ### Translate
@@ -854,33 +854,35 @@ Site and language are set in `config.toml` only. The text goes to the site in th
 
 ### Environment variables
 
-- `HQF_MODE`: start in `region` or `window`, or capture straight away with `screen`, `allCombined` or `allSeparate`
-- `HQF_ACTION`: pre-set actions (see above)
-- `HQF_FORMAT`: file type for this run, same as `--format`
-- `HQF_CLIPBOARD`: `image`, `path` or `none`, same as `--clipboard`
-- `HQF_METADATA`: `strip` or `keep`, same as `--metadata`
-- `HQF_CURSOR`: `show` or `hide`, same as `--cursor`
-- `HQF_BAR`: `bottom`, `top`, `left` or `right`, same as `--bar`
-- `HQF_ENGINES`: image search engines, same as `--engines`
-- `HQF_NAME`: `date` or `random`, same as `--name`
-- `HQF_EXPIRY`: `1h`, `12h`, `24h` or `72h`, same as `--expiry`
-- `HQF_RATIO`: `free` or `W:H`, same as `--ratio`
-- `HQF_UPSCALE`: `off`, `auto` or `always`, same as `--upscale`
-- `HQF_SIZE_GRADIENT`: `on` or `off`, same as `--size-gradient`
-- `HQF_SIZE_GRADIENT_SPEED`: a number above 0, same as `--size-gradient-speed`
-- `HQF_OCR_PROVIDER`, `HQF_OCR_MODEL`, `HQF_OCR_ENDPOINT`, `HQF_OCR_PROMPT`, `HQF_OCR_API_KEY_ENV`, `HQF_OCR_TIMEOUT`, `HQF_OCR_TIDY`: override the `[ocr]` settings in `config.toml`
+- `QSS_MODE`: start in `region` or `window`, or capture straight away with `screen`, `allCombined` or `allSeparate`
+- `QSS_ACTION`: pre-set actions (see above)
+- `QSS_FORMAT`: file type for this run, same as `--format`
+- `QSS_CLIPBOARD`: `image`, `path` or `none`, same as `--clipboard`
+- `QSS_METADATA`: `strip` or `keep`, same as `--metadata`
+- `QSS_CURSOR`: `show` or `hide`, same as `--cursor`
+- `QSS_BAR`: `bottom`, `top`, `left` or `right`, same as `--bar`
+- `QSS_ENGINES`: image search engines, same as `--engines`
+- `QSS_NAME`: `date` or `random`, same as `--name`
+- `QSS_EXPIRY`: `1h`, `12h`, `24h` or `72h`, same as `--expiry`
+- `QSS_RATIO`: `free` or `W:H`, same as `--ratio`
+- `QSS_UPSCALE`: `off`, `auto` or `always`, same as `--upscale`
+- `QSS_SIZE_GRADIENT`: `on` or `off`, same as `--size-gradient`
+- `QSS_SIZE_GRADIENT_SPEED`: a number above 0, same as `--size-gradient-speed`
+- `QSS_OCR_PROVIDER`, `QSS_OCR_MODEL`, `QSS_OCR_ENDPOINT`, `QSS_OCR_PROMPT`, `QSS_OCR_API_KEY_ENV`, `QSS_OCR_TIMEOUT`, `QSS_OCR_TIDY`: override the `[ocr]` settings in `config.toml`
 - `QS_DISABLE_DMABUF=1`: fixes a blank overlay on Nvidia Vulkan (see Troubleshooting)
+
+These used to start with `HQF_` and the helper programs with `hqf-`. The old `HQF_` names still work; a `QSS_` one wins if both are set. The helpers are now `qss-ocr`, `qss-copy`, `qss-upload`, `qss-edit` and `qss-sync-theme`, so point a Noctalia hook or script that called `hqf-sync-theme` or `hqf-ocr` at the new name.
 
 ## Noctalia theme sync
 
 The overlay can follow your wallpaper colours through [Noctalia](https://github.com/Ronin-CK/Noctalia).
 
-1. Build the sync tool (`cargo build --release` in the repo), or use `hqf-sync-theme` from the Nix package. It rewrites only colour keys already in `$XDG_CONFIG_HOME/qsshot/config.toml`, so put the keys you want synced there first. A config managed by Home Manager is read-only and can't be synced.
+1. Build the sync tool (`cargo build --release` in the repo), or use `qss-sync-theme` from the Nix package. It rewrites only colour keys already in `$XDG_CONFIG_HOME/qsshot/config.toml`, so put the keys you want synced there first. A config managed by Home Manager is read-only and can't be synced.
 2. Add it to the `wallpaperChange` hook in `~/.config/noctalia/settings.json`:
     ```json
     "hooks": {
         "enabled": true,
-        "wallpaperChange": "/path/to/qsshot/target/release/hqf-sync-theme"
+        "wallpaperChange": "/path/to/qsshot/target/release/qss-sync-theme"
     }
     ```
 3. Optional: to let the toggle buttons follow the theme, delete or comment out the `background` key under `[toggle]` in `config.toml`.

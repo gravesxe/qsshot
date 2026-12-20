@@ -5,18 +5,18 @@
 
 //! OCR a screenshot with a local or remote vision model and print the text.
 //!
-//! Usage: hqf-ocr IMAGE
+//! Usage: qss-ocr IMAGE
 //!
 //! Config comes from env vars (shell.qml fills them from config.toml [ocr]):
-//!   HQF_OCR_PROVIDER  "ollama" (default) or "openai" (any OpenAI-compatible
+//!   QSS_OCR_PROVIDER  "ollama" (default) or "openai" (any OpenAI-compatible
 //!                     server: llama.cpp, LM Studio, vLLM, OpenRouter, OpenAI...)
-//!   HQF_OCR_ENDPOINT  default http://localhost:11434 (ollama) /
+//!   QSS_OCR_ENDPOINT  default http://localhost:11434 (ollama) /
 //!                     http://localhost:8080/v1 (openai)
-//!   HQF_OCR_MODEL     default deepseek-ocr:3b
-//!   HQF_OCR_PROMPT    "auto" (default) picks the right prompt for the model
-//!   HQF_OCR_API_KEY_ENV  name of the env var holding an API key (openai only)
-//!   HQF_OCR_TIMEOUT   seconds, default 120 (per network operation)
-//!   HQF_OCR_TIDY      "true" (default): tidy spaces and drop heading marks;
+//!   QSS_OCR_MODEL     default deepseek-ocr:3b
+//!   QSS_OCR_PROMPT    "auto" (default) picks the right prompt for the model
+//!   QSS_OCR_API_KEY_ENV  name of the env var holding an API key (openai only)
+//!   QSS_OCR_TIMEOUT   seconds, default 120 (per network operation)
+//!   QSS_OCR_TIDY      "true" (default): tidy spaces and drop heading marks;
 //!                     "false" keeps the model's text as it is
 //!
 //! http_proxy / https_proxy / no_proxy are honoured.
@@ -77,8 +77,8 @@ fn strip(s: &str) -> &str {
 
 /// Env var, trimmed; empty or unset (or not UTF-8) gives the default.
 fn env_or(name: &str, default: &str) -> String {
-    match env::var(name) {
-        Ok(v) if !strip(&v).is_empty() => strip(&v).to_string(),
+    match net::qss_env(name) {
+        Some(v) if !strip(&v).is_empty() => strip(&v).to_string(),
         _ => default.to_string(),
     }
 }
@@ -416,21 +416,21 @@ fn clean(text: &str, tidy_text: bool) -> String {
 fn run() -> Result<String, String> {
     let args: Vec<_> = env::args_os().collect();
     if args.len() != 2 || !Path::new(&args[1]).is_file() {
-        return Err("usage: hqf-ocr IMAGE".into());
+        return Err("usage: qss-ocr IMAGE".into());
     }
     let path = Path::new(&args[1]);
-    let provider = env_or("HQF_OCR_PROVIDER", "ollama").to_lowercase();
+    let provider = env_or("QSS_OCR_PROVIDER", "ollama").to_lowercase();
     let Some(default) = default_endpoint(&provider) else {
         return Err(format!(
             "unknown OCR provider '{provider}' (use ollama or openai)"
         ));
     };
-    let endpoint = env_or("HQF_OCR_ENDPOINT", default);
-    let model = env_or("HQF_OCR_MODEL", "deepseek-ocr:3b");
-    let (prompt, ocr_model) = pick_prompt(&model, &env_or("HQF_OCR_PROMPT", "auto"));
-    let timeout = parse_timeout(&env_or("HQF_OCR_TIMEOUT", "120"));
+    let endpoint = env_or("QSS_OCR_ENDPOINT", default);
+    let model = env_or("QSS_OCR_MODEL", "deepseek-ocr:3b");
+    let (prompt, ocr_model) = pick_prompt(&model, &env_or("QSS_OCR_PROMPT", "auto"));
+    let timeout = parse_timeout(&env_or("QSS_OCR_TIMEOUT", "120"));
     let tidy_text = !matches!(
-        env_or("HQF_OCR_TIDY", "true").to_lowercase().as_str(),
+        env_or("QSS_OCR_TIDY", "true").to_lowercase().as_str(),
         "false" | "0" | "no" | "off"
     );
 
@@ -441,7 +441,7 @@ fn run() -> Result<String, String> {
         if provider == "ollama" {
             ask_ollama(&c, &endpoint, &model, &prompt, &image_b64, ocr_model)
         } else {
-            let key_env = env_or("HQF_OCR_API_KEY_ENV", "");
+            let key_env = env_or("QSS_OCR_API_KEY_ENV", "");
             // The key itself is used as-is (not trimmed).
             let key = if key_env.is_empty() {
                 String::new()

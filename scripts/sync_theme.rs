@@ -107,7 +107,7 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("config.toml");
-    let tmp = dir.join(format!(".{name}.hqf-{}.tmp", std::process::id()));
+    let tmp = dir.join(format!(".{name}.qss-{}.tmp", std::process::id()));
     let result = (|| {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(text.as_bytes())?;

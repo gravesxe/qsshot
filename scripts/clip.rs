@@ -1,10 +1,10 @@
-//! hqf-copy: put one screenshot on the Wayland clipboard in several forms at
+//! qss-copy: put one screenshot on the Wayland clipboard in several forms at
 //! once, so every app finds one it can paste.
 //!
 //! `wl-copy` offers a single MIME type. An app asks the clipboard for the
 //! types it knows, and most only know `image/png` (Chromium, Electron apps
 //! such as Discord, GTK and Qt apps all read pasted images as PNG). So a
-//! JPEG or WebP on its own pastes nowhere. hqf-copy offers, in one go:
+//! JPEG or WebP on its own pastes nowhere. qss-copy offers, in one go:
 //!
 //! - the image in the chosen type (`image/jpeg`, `image/webp`, ...), for apps
 //!   that take it;
@@ -13,7 +13,7 @@
 //!   apps that accept files (chat apps, upload fields, file managers)
 //!   attach the real file, in the chosen type.
 //!
-//! Usage: hqf-copy [--foreground] [--paste-once] ITEM...
+//! Usage: qss-copy [--foreground] [--paste-once] ITEM...
 //!   MIME=FILE    offer FILE's bytes as MIME (the first offer is the main one)
 //!   --uri PATH   offer PATH as a file
 //!   --foreground stay in the foreground until the clipboard is taken over
@@ -25,7 +25,7 @@
 use std::process::ExitCode;
 use wl_clipboard_rs::copy::{MimeSource, MimeType, Options, ServeRequests, Source};
 
-const USAGE: &str = "usage: hqf-copy [--foreground] [--paste-once] (MIME=FILE | --uri PATH)...";
+const USAGE: &str = "usage: qss-copy [--foreground] [--paste-once] (MIME=FILE | --uri PATH)...";
 
 /// Percent-encode a path for a file:// URI (RFC 3986: unreserved and '/' stay).
 fn file_uri(path: &str) -> String {
@@ -98,7 +98,7 @@ fn main() -> ExitCode {
         Ok(a) => a,
         Err(e) => {
             if !e.is_empty() {
-                eprintln!("hqf-copy: {e}");
+                eprintln!("qss-copy: {e}");
             }
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -118,7 +118,7 @@ fn main() -> ExitCode {
     let prepared = match opts.prepare_copy_multi(a.sources) {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("hqf-copy: {e}");
+            eprintln!("qss-copy: {e}");
             return ExitCode::from(1);
         }
     };
@@ -127,7 +127,7 @@ fn main() -> ExitCode {
         // clipboard (as wl-copy does after its fork).
         match unsafe { libc::fork() } {
             -1 => {
-                eprintln!("hqf-copy: fork failed");
+                eprintln!("qss-copy: fork failed");
                 return ExitCode::from(1);
             }
             0 => unsafe {
@@ -148,7 +148,7 @@ fn main() -> ExitCode {
     match prepared.serve() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("hqf-copy: {e}");
+            eprintln!("qss-copy: {e}");
             ExitCode::from(1)
         }
     }
@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn args() {
-        let dir = std::env::temp_dir().join(format!("hqf-copy-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qss-copy-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("a.jpg");
         std::fs::write(&f, b"jpg").unwrap();

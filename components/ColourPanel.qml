@@ -7,7 +7,7 @@
 
 // The built-in editor's colour panel: the palette ([edit] palette), a
 // saturation/brightness square, hue and opacity sliders and a hex code.
-// Colours go in and out as "#rrggbbaa" (alpha last, like hqf-edit).
+// Colours go in and out as "#rrggbbaa" (alpha last, like qss-edit).
 
 import QtQuick
 

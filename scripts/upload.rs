@@ -3,22 +3,22 @@
 // This source code is licensed under the MIT license found in the
 // LICENSE file in the root directory of this source tree.
 
-//! hqf-upload: upload a screenshot to a temporary image host and print its
+//! qss-upload: upload a screenshot to a temporary image host and print its
 //! public link.
 //!
-//! Usage: hqf-upload FILE
+//! Usage: qss-upload FILE
 //!
 //! Config comes from env vars (shell.qml fills them from config.toml [upload]):
-//!   HQF_UPLOAD_EXPIRY   1h, 12h, 24h (default) or 72h
-//!   HQF_UPLOAD_URL      endpoint of the service. Empty (default): Litterbox
+//!   QSS_UPLOAD_EXPIRY   1h, 12h, 24h (default) or 72h
+//!   QSS_UPLOAD_URL      endpoint of the service. Empty (default): Litterbox
 //!                       (litterbox.catbox.moe), and the four below are ignored
-//!   HQF_UPLOAD_FILE_FIELD  form field that carries the file (default "file")
-//!   HQF_UPLOAD_FIELDS   extra form fields, one "name=value" per line
-//!   HQF_UPLOAD_HEADERS  extra headers, one "Name: value" per line
-//!   HQF_UPLOAD_RESPONSE where the link is in the reply: empty = the reply is
+//!   QSS_UPLOAD_FILE_FIELD  form field that carries the file (default "file")
+//!   QSS_UPLOAD_FIELDS   extra form fields, one "name=value" per line
+//!   QSS_UPLOAD_HEADERS  extra headers, one "Name: value" per line
+//!   QSS_UPLOAD_RESPONSE where the link is in the reply: empty = the reply is
 //!                       the link as plain text; otherwise a JSON path such
 //!                       as "data.link" or "files.0.url"
-//!   HQF_UPLOAD_TIMEOUT  seconds per network operation, default 120
+//!   QSS_UPLOAD_TIMEOUT  seconds per network operation, default 120
 //!
 //! Fields and headers can use placeholders: {expiry} (e.g. "24h"), {hours}
 //! (24), {seconds} (86400) and {env:NAME} (the env var NAME, for tokens that
@@ -53,9 +53,9 @@ struct Service {
 }
 
 fn env_or(name: &str, default: &str) -> String {
-    match env::var(name) {
-        Ok(v) if !v.trim().is_empty() => v.trim().to_string(),
-        _ => default.to_string(),
+    match net::qss_env(name) {
+        Some(v) => v.trim().to_string(),
+        None => default.to_string(),
     }
 }
 
@@ -122,7 +122,7 @@ fn pairs(lines: &str, sep: char, what: &str) -> Result<Vec<(String, String)>, St
 
 fn service(expiry: &str, getenv: &dyn Fn(&str) -> Option<String>) -> Result<Service, String> {
     let hours = expiry_hours(expiry)?;
-    let url = getenv("HQF_UPLOAD_URL")
+    let url = getenv("QSS_UPLOAD_URL")
         .map(|v| v.trim().to_string())
         .unwrap_or_default();
     if url.is_empty() {
@@ -144,7 +144,7 @@ fn service(expiry: &str, getenv: &dyn Fn(&str) -> Option<String>) -> Result<Serv
     }
     let exp = |v: String| expand(&v, expiry, hours, getenv);
     let fields = pairs(
-        &getenv("HQF_UPLOAD_FIELDS").unwrap_or_default(),
+        &getenv("QSS_UPLOAD_FIELDS").unwrap_or_default(),
         '=',
         "field",
     )?
@@ -152,14 +152,14 @@ fn service(expiry: &str, getenv: &dyn Fn(&str) -> Option<String>) -> Result<Serv
     .map(|(k, v)| Ok((k, exp(v)?)))
     .collect::<Result<_, String>>()?;
     let headers = pairs(
-        &getenv("HQF_UPLOAD_HEADERS").unwrap_or_default(),
+        &getenv("QSS_UPLOAD_HEADERS").unwrap_or_default(),
         ':',
         "header",
     )?
     .into_iter()
     .map(|(k, v)| Ok((k, exp(v)?)))
     .collect::<Result<_, String>>()?;
-    let file_field = getenv("HQF_UPLOAD_FILE_FIELD")
+    let file_field = getenv("QSS_UPLOAD_FILE_FIELD")
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
     Ok(Service {
@@ -167,7 +167,7 @@ fn service(expiry: &str, getenv: &dyn Fn(&str) -> Option<String>) -> Result<Serv
         file_field: file_field.unwrap_or_else(|| "file".into()),
         fields,
         headers,
-        response: getenv("HQF_UPLOAD_RESPONSE")
+        response: getenv("QSS_UPLOAD_RESPONSE")
             .map(|v| v.trim().to_string())
             .unwrap_or_default(),
     })
@@ -280,22 +280,22 @@ fn excerpt(s: &str) -> String {
 }
 
 fn run() -> Result<String, String> {
-    let file = env::args().nth(1).ok_or("usage: hqf-upload FILE")?;
+    let file = env::args().nth(1).ok_or("usage: qss-upload FILE")?;
     let data = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
     let name = Path::new(&file)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "screenshot.png".into());
-    let expiry = env_or("HQF_UPLOAD_EXPIRY", "24h");
-    let svc = service(&expiry, &|k| env::var(k).ok())?;
-    let timeout = env_or("HQF_UPLOAD_TIMEOUT", "")
+    let expiry = env_or("QSS_UPLOAD_EXPIRY", "24h");
+    let svc = service(&expiry, &net::qss_env)?;
+    let timeout = env_or("QSS_UPLOAD_TIMEOUT", "")
         .parse::<f64>()
         .ok()
         .filter(|t| t.is_finite() && *t > 0.0)
         .map_or(DEFAULT_TIMEOUT, |t| t.min(1e9));
 
     let boundary = format!(
-        "hqf{:x}{:x}",
+        "qss{:x}{:x}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -378,11 +378,11 @@ mod tests {
         let c = service(
             "24h",
             &env_of(&[
-                ("HQF_UPLOAD_URL", "https://x.example/api/upload"),
-                ("HQF_UPLOAD_FIELDS", "expires = {hours}\n\nkind=img"),
-                ("HQF_UPLOAD_HEADERS", "Authorization: Bearer {env:T}"),
+                ("QSS_UPLOAD_URL", "https://x.example/api/upload"),
+                ("QSS_UPLOAD_FIELDS", "expires = {hours}\n\nkind=img"),
+                ("QSS_UPLOAD_HEADERS", "Authorization: Bearer {env:T}"),
                 ("T", "s3cret"),
-                ("HQF_UPLOAD_RESPONSE", "files.0.url"),
+                ("QSS_UPLOAD_RESPONSE", "files.0.url"),
             ]),
         )
         .unwrap();
@@ -398,13 +398,13 @@ mod tests {
             c.headers,
             vec![("Authorization".into(), "Bearer s3cret".into())]
         );
-        assert!(service("24h", &env_of(&[("HQF_UPLOAD_URL", "ftp://x")])).is_err());
+        assert!(service("24h", &env_of(&[("QSS_UPLOAD_URL", "ftp://x")])).is_err());
         assert!(
             service(
                 "24h",
                 &env_of(&[
-                    ("HQF_UPLOAD_URL", "https://x"),
-                    ("HQF_UPLOAD_FIELDS", "novalue")
+                    ("QSS_UPLOAD_URL", "https://x"),
+                    ("QSS_UPLOAD_FIELDS", "novalue")
                 ])
             )
             .is_err()

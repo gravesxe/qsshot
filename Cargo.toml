@@ -8,23 +8,23 @@ publish = false
 
 # Sources live next to the QML in scripts/ so the repo layout stays flat.
 [[bin]]
-name = "hqf-ocr"
+name = "qss-ocr"
 path = "scripts/ocr.rs"
 
 [[bin]]
-name = "hqf-copy"
+name = "qss-copy"
 path = "scripts/clip.rs"
 
 [[bin]]
-name = "hqf-upload"
+name = "qss-upload"
 path = "scripts/upload.rs"
 
 [[bin]]
-name = "hqf-edit"
+name = "qss-edit"
 path = "scripts/edit.rs"
 
 [[bin]]
-name = "hqf-sync-theme"
+name = "qss-sync-theme"
 path = "scripts/sync_theme.rs"
 
 [dependencies]

@@ -8,7 +8,7 @@
 // Built-in editor, one per monitor: draws the shapes on the picked area and
 // turns drags inside it into new shapes. The list of shapes, undo/redo and
 // the area live in shell.qml (shared by every monitor, so an area across
-// two monitors shows on both). After capture, hqf-edit (scripts/edit.rs)
+// two monitors shows on both). After capture, qss-edit (scripts/edit.rs)
 // draws the same shapes into the image: keep arrowGeometry in step with
 // arrow_geometry there.
 //
@@ -227,7 +227,7 @@ Item {
 
     // A numbered marker centred on (x, y). The number shrinks as it grows
     // longer, so it stays inside the circle; it is black or white, whichever
-    // stands out on the colour (hqf-edit draws it from these fields).
+    // stands out on the colour (qss-edit draws it from these fields).
     function markerOp(x, y, n, c) {
         const d = editor.markerSize;
         return { t: "marker", x: x, y: y, d: d, n: n, c: c, tc: markerInk(c), size: Math.round(d * (n < 10 ? 0.55 : n < 100 ? 0.48 : 0.36)) };
@@ -252,7 +252,7 @@ Item {
         return Qt.rgba(n(1), n(3), n(5), h.length > 7 ? n(7) : 1);
     }
 
-    // A text op for hqf-edit: the box around the text (padding included),
+    // A text op for qss-edit: the box around the text (padding included),
     // the first baseline and the line spacing, as Qt laid it out
     function textOp(t, cw, ch, bl, lines) {
         const op = {
@@ -291,7 +291,7 @@ Item {
         return op !== null && (op.t === "arrow" || op.t === "line");
     }
 
-    // A brush stroke from its points ([x, y] pairs, flattened as hqf-edit
+    // A brush stroke from its points ([x, y] pairs, flattened as qss-edit
     // reads them)
     function brushOp(pts) {
         return { t: "brush", p: smoothed(pts, editor.smoothPasses), c: editor.style.colour, s: editor.strokeWidth };
@@ -817,7 +817,7 @@ Item {
         }
 
         // Numbered marker: the circle, then the number centred by its ink
-        // (tightBoundingRect), the way hqf-edit centres it
+        // (tightBoundingRect), the way qss-edit centres it
         Rectangle {
             visible: shape.isMarker
             x: shape.isMarker ? shape.op.x - shape.op.d / 2 : 0
@@ -847,7 +847,7 @@ Item {
             y: shape.isMarker ? shape.op.y - baselineOffset - ink.y - ink.height / 2 : 0
         }
 
-        // Blur box: the frozen screen under it, blurred (hqf-edit blurs the
+        // Blur box: the frozen screen under it, blurred (qss-edit blurs the
         // captured image the same way). It reads a margin around the box,
         // so its edges don't fade.
         Item {
@@ -920,7 +920,7 @@ Item {
 
     }
 
-    // The shapes, cut to the area (hqf-edit cuts them at the image's edge)
+    // The shapes, cut to the area (qss-edit cuts them at the image's edge)
     Item {
         visible: !editor.reselecting
         x: editor.ax

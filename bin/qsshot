@@ -7,6 +7,12 @@ set -f
 PROG="qsshot"
 VERSION="0.1.0"
 
+# The old HQF_* names (from before the rename to QSS_*) still work.
+for v in MODE ACTION FORMAT CLIPBOARD METADATA CURSOR ENGINES NAME EXPIRY \
+    RATIO UPSCALE SIZE_GRADIENT SIZE_GRADIENT_SPEED BAR DIR; do
+    eval "[ -n \"\${QSS_$v:-}\" ] || [ -z \"\${HQF_$v:-}\" ] || export QSS_$v=\"\$HQF_$v\""
+done
+
 usage() {
     cat <<EOT
 $PROG $VERSION: screenshot tool for Hyprland (Quickshell)
@@ -129,15 +135,15 @@ Keys inside the overlay: r R(shift + r) w s a A(shift + a) e t k u l L(shift + l
 esc/q to quit.
 
 Environment:
-  HQF_MODE, HQF_ACTION, HQF_FORMAT, HQF_CLIPBOARD, HQF_METADATA, HQF_CURSOR,
-  HQF_ENGINES, HQF_NAME, HQF_EXPIRY, HQF_RATIO, HQF_UPSCALE,
-  HQF_SIZE_GRADIENT, HQF_SIZE_GRADIENT_SPEED, HQF_BAR
+  QSS_MODE, QSS_ACTION, QSS_FORMAT, QSS_CLIPBOARD, QSS_METADATA, QSS_CURSOR,
+  QSS_ENGINES, QSS_NAME, QSS_EXPIRY, QSS_RATIO, QSS_UPSCALE,
+  QSS_SIZE_GRADIENT, QSS_SIZE_GRADIENT_SPEED, QSS_BAR
                          Same as --mode, --action, --format, --clipboard,
                          --metadata, --cursor, --engines, --name, --expiry,
                          --ratio, --upscale, --size-gradient,
                          --size-gradient-speed and --bar.
-                         Options win.
-  HQF_DIR                Directory holding shell.qml, if it is somewhere odd.
+                         Options win. The old HQF_* names still work.
+  QSS_DIR                Directory holding shell.qml, if it is somewhere odd.
 
 Config: ~/.config/qsshot/config.toml (see the README).
 EOT
@@ -360,7 +366,7 @@ find_shell_dir() {
     self=$(readlink -f -- "$0" 2>/dev/null || printf '%s' "$0")
     here=$(dirname -- "$self")
     for d in \
-        "${HQF_DIR:-}" \
+        "${QSS_DIR:-}" \
         "$here/.." \
         "${XDG_CONFIG_HOME:-${HOME:-}/.config}/quickshell/HyprQuickFrame" \
         /usr/share/qsshot \
@@ -374,7 +380,7 @@ find_shell_dir() {
 }
 
 shell_dir=$(find_shell_dir) || {
-    echo "$PROG: cannot find shell.qml. Set HQF_DIR to the folder that contains it." >&2
+    echo "$PROG: cannot find shell.qml. Set QSS_DIR to the folder that contains it." >&2
     exit 1
 }
 
@@ -391,36 +397,36 @@ if [ -z "$qs" ] && [ "$dry_run" -eq 0 ]; then
     exit 1
 fi
 
-[ -z "$mode" ] || export HQF_MODE="$mode"
-[ -z "$actions" ] || export HQF_ACTION="$actions"
-[ -z "$format" ] || export HQF_FORMAT="$format"
-[ -z "$clipboard" ] || export HQF_CLIPBOARD="$clipboard"
-[ -z "$metadata" ] || export HQF_METADATA="$metadata"
-[ -z "$cursor" ] || export HQF_CURSOR="$cursor"
-[ -z "$bar" ] || export HQF_BAR="$bar"
-[ -z "$engines" ] || export HQF_ENGINES="$engines"
-[ -z "$name" ] || export HQF_NAME="$name"
-[ -z "$expiry" ] || export HQF_EXPIRY="$expiry"
-[ -z "$ratio" ] || export HQF_RATIO="$ratio"
-[ -z "$upscale" ] || export HQF_UPSCALE="$upscale"
-[ -z "$size_gradient" ] || export HQF_SIZE_GRADIENT="$size_gradient"
-[ -z "$size_gradient_speed" ] || export HQF_SIZE_GRADIENT_SPEED="$size_gradient_speed"
+[ -z "$mode" ] || export QSS_MODE="$mode"
+[ -z "$actions" ] || export QSS_ACTION="$actions"
+[ -z "$format" ] || export QSS_FORMAT="$format"
+[ -z "$clipboard" ] || export QSS_CLIPBOARD="$clipboard"
+[ -z "$metadata" ] || export QSS_METADATA="$metadata"
+[ -z "$cursor" ] || export QSS_CURSOR="$cursor"
+[ -z "$bar" ] || export QSS_BAR="$bar"
+[ -z "$engines" ] || export QSS_ENGINES="$engines"
+[ -z "$name" ] || export QSS_NAME="$name"
+[ -z "$expiry" ] || export QSS_EXPIRY="$expiry"
+[ -z "$ratio" ] || export QSS_RATIO="$ratio"
+[ -z "$upscale" ] || export QSS_UPSCALE="$upscale"
+[ -z "$size_gradient" ] || export QSS_SIZE_GRADIENT="$size_gradient"
+[ -z "$size_gradient_speed" ] || export QSS_SIZE_GRADIENT_SPEED="$size_gradient_speed"
 
 if [ "$dry_run" -eq 1 ]; then
-    echo "HQF_MODE=${HQF_MODE:-}"
-    echo "HQF_ACTION=${HQF_ACTION:-}"
-    echo "HQF_FORMAT=${HQF_FORMAT:-}"
-    echo "HQF_CLIPBOARD=${HQF_CLIPBOARD:-}"
-    echo "HQF_METADATA=${HQF_METADATA:-}"
-    echo "HQF_CURSOR=${HQF_CURSOR:-}"
-    echo "HQF_BAR=${HQF_BAR:-}"
-    echo "HQF_ENGINES=${HQF_ENGINES:-}"
-    echo "HQF_NAME=${HQF_NAME:-}"
-    echo "HQF_EXPIRY=${HQF_EXPIRY:-}"
-    echo "HQF_RATIO=${HQF_RATIO:-}"
-    echo "HQF_UPSCALE=${HQF_UPSCALE:-}"
-    echo "HQF_SIZE_GRADIENT=${HQF_SIZE_GRADIENT:-}"
-    echo "HQF_SIZE_GRADIENT_SPEED=${HQF_SIZE_GRADIENT_SPEED:-}"
+    echo "QSS_MODE=${QSS_MODE:-}"
+    echo "QSS_ACTION=${QSS_ACTION:-}"
+    echo "QSS_FORMAT=${QSS_FORMAT:-}"
+    echo "QSS_CLIPBOARD=${QSS_CLIPBOARD:-}"
+    echo "QSS_METADATA=${QSS_METADATA:-}"
+    echo "QSS_CURSOR=${QSS_CURSOR:-}"
+    echo "QSS_BAR=${QSS_BAR:-}"
+    echo "QSS_ENGINES=${QSS_ENGINES:-}"
+    echo "QSS_NAME=${QSS_NAME:-}"
+    echo "QSS_EXPIRY=${QSS_EXPIRY:-}"
+    echo "QSS_RATIO=${QSS_RATIO:-}"
+    echo "QSS_UPSCALE=${QSS_UPSCALE:-}"
+    echo "QSS_SIZE_GRADIENT=${QSS_SIZE_GRADIENT:-}"
+    echo "QSS_SIZE_GRADIENT_SPEED=${QSS_SIZE_GRADIENT_SPEED:-}"
     echo "QS_DISABLE_DMABUF=${QS_DISABLE_DMABUF:-}"
     echo "run: ${qs:-quickshell} -p $shell_dir -n"
     exit 0
