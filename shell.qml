@@ -1635,6 +1635,15 @@ qss_cursor_hide() {
         done
         rm -f "$qss_dir/cur1.ppm"
     fi
+    # Moving content (a video): the pixels at the hotspot change and two
+    # grabs can still match (the same video frame), which looked like the
+    # cursor leaving while it was still drawn. So moving content waits the
+    # fixed time, like a moving mouse.
+    if [ -n "$qss_cg" ]; then
+        sleep 0.08
+        qss_sq cur1 && ! cmp -s "$qss_dir/cur0.ppm" "$qss_dir/cur1.ppm" && qss_moved=1
+        rm -f "$qss_dir/cur1.ppm"
+    fi
     qss_cursor_mark=$(mktemp "\${XDG_RUNTIME_DIR:-/tmp}/qsshot-cursor.XXXXXX") || qss_cursor_mark=
     qss_cursor_set true || { rm -f "$qss_cursor_mark"; return 0; }
     qss_ms; qss_t0=$qss_t
