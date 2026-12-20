@@ -261,6 +261,8 @@ blur = 8
 textSize = 20
 # Diameter of a numbered marker (the Marker tool, M), in pixels
 markerSize = 28
+# Circle (C): "outline" or "fill". Hold Shift while dragging for a circle.
+circle = "outline"
 # Highlighter (H): "box" (drag any box) or "line" (drag along a line of
 # text: a band highlightHeight pixels tall). The Line pill switches it.
 highlight = "box"

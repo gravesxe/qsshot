@@ -81,6 +81,7 @@ With Edit on, the area you pick stays on screen instead of being captured. This 
 
 - Drag inside the area to draw. **Arrow** (`a`), **Line** (`l`), **Box** (`r` or `b`) and **Brush** (`d`, freehand) are on the toolbar under the area. Its size ("701 × 450") stays above the area while you draw.
 - **Text** (`t`): click inside the area and type. `enter` ends the text, `shift + enter` starts a new line, `esc` or a click elsewhere ends it too. Click a text with the Text tool to change it; delete all of it to remove it. **Fill** puts a translucent box behind it (dark behind light text, light behind dark).
+- **Circle** (`c`): drag inside the area to draw an ellipse; hold `shift` while dragging for a circle. **Fill** fills it. Select picks an outline circle by its edge, a filled one anywhere inside, and resizes it by the handles of the box around it. The overlay's `c` (Clipboard) is off while editing.
 - **Highlight** (`h`): drag to lay a translucent box over something. With the **Line** pill on, drag along a line of text instead: you get a band of fixed height on the line you pressed on, however the drag wanders up or down. Either way it is a box afterwards, which Select moves and resizes (grab it anywhere inside).
 - **Eraser** (`e`): hold the button and sweep over shapes; each one you touch is removed whole (a box by its outline, like Select; a filled, blurred or highlight box anywhere inside). One sweep is one undo step. The overlay's `e` (Edit) is off while editing; `esc` still leaves the editor.
 - **Marker** (`m`): click inside the area to place a numbered circle. The first is 1, then 2, 3 and on (one more than the highest number there, so after an undo the number is reused). Hold the button and drag to place it exactly. The number is black or white, whichever stands out on the colour. Select moves it; Colour is its only pill. The overlay's `m` (Metadata) is off while editing.
@@ -107,6 +108,7 @@ blur = 8              # how strong a blur box is, in pixels
 textSize = 20         # text size in pixels
 textBackground = false  # start text with Fill on
 markerSize = 28       # diameter of a numbered marker, in pixels
+circle = "outline"    # or "fill"
 highlight = "box"     # or "line": what the Highlight tool starts with
 highlightHeight = 22  # height of a Line highlight, in pixels
 highlightOpacity = 0.4  # 0.05 (faint) to 1 (solid)

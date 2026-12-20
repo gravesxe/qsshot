@@ -72,6 +72,8 @@ Item {
     // Highlighter: a band this tall in Line mode, and the colour's opacity
     property real highlightHeight: 22
     property real highlightOpacity: 0.4
+    // Shift is held during the drag: a circle stays round
+    property bool shiftHeld: false
     // The next marker's number: one more than the highest one there
     readonly property int nextMarker: ops.reduce((n, op) => op.t === "marker" ? Math.max(n, op.n) : n, 0) + 1
     // The typed text as an op, measured like the preview draws it
@@ -118,7 +120,7 @@ Item {
 
     // Which shape the option pills are for: the tool's, or with Select the
     // picked shape's ("" = none)
-    readonly property string optsType: typing ? "text" : tool === "select" ? (selectedOp ? selectedOp.t : "") : (["arrow", "line", "rect", "brush", "text", "marker", "highlight"].indexOf(tool) !== -1 ? tool : "")
+    readonly property string optsType: typing ? "text" : tool === "select" ? (selectedOp ? selectedOp.t : "") : (["arrow", "line", "rect", "brush", "text", "marker", "highlight", "ellipse"].indexOf(tool) !== -1 ? tool : "")
     // The options the pills show: the picked shape's, else the tool's
     readonly property var shownStyle: {
         if (typing)
@@ -126,9 +128,9 @@ Item {
         const op = tool === "select" ? selectedOp : null;
         if (!op)
             return style;
-        return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline", "textFill": !!op.bc };
+        return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline", "textFill": !!op.bc, "circleFill": op.f === "fill" };
     }
-    readonly property bool colourShown: optsType === "arrow" || optsType === "line" || optsType === "brush" || optsType === "text" || optsType === "marker" || optsType === "highlight" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
+    readonly property bool colourShown: optsType === "arrow" || optsType === "line" || optsType === "brush" || optsType === "text" || optsType === "marker" || optsType === "highlight" || optsType === "ellipse" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
     onColourShownChanged: {
         if (!colourShown && colourOpen)
             colourToggled(false);
@@ -138,6 +140,19 @@ Item {
         const st = editor.style, c = st.colour, s = editor.strokeWidth;
         if (editor.tool === "marker")
             return markerOp(x2, y2, editor.nextMarker, c);
+        if (editor.tool === "ellipse") {
+            let w = x2 - x1, h = y2 - y1;
+            if (editor.shiftHeld) {
+                // A circle: the longer side wins, each keeps its direction
+                const m = Math.max(Math.abs(w), Math.abs(h));
+                w = (w < 0 ? -1 : 1) * m;
+                h = (h < 0 ? -1 : 1) * m;
+            }
+            const op = { t: "ellipse", x: x1, y: y1, w: w, h: h, c: c, s: s };
+            if (st.circleFill)
+                op.f = "fill";
+            return op;
+        }
         if (editor.tool === "highlight") {
             const hc = highlightColour(c);
             // Line: a band along the drag, on the line the press was on
@@ -274,6 +289,14 @@ Item {
             if (op.t === "marker") {
                 if (Math.hypot(x - op.x, y - op.y) <= op.d / 2 + 4)
                     return i;
+            } else if (op.t === "ellipse") {
+                // By its outline (roughly: how far off the ellipse, scaled
+                // to its radii), or anywhere inside a filled one
+                const b = bounds(op), rx = (b.r - b.l) / 2, ry = (b.b - b.t) / 2;
+                const k = Math.hypot((x - b.l - rx) / Math.max(rx, 1), (y - b.t - ry) / Math.max(ry, 1));
+                const off = Math.abs(k - 1) * Math.min(rx, ry);
+                if (off <= tol || (op.f && k <= 1))
+                    return i;
             } else if (op.t === "text") {
                 if (x >= op.x - 4 && x <= op.x + op.w + 4 && y >= op.y - 4 && y <= op.y + op.h + 4)
                     return i;
@@ -394,7 +417,7 @@ Item {
                 len += Math.hypot(op.p[k + 2] - op.p[k], op.p[k + 3] - op.p[k + 1]);
             return len < 3;
         }
-        if (op.t === "rect" || op.t === "highlight")
+        if (op.t === "rect" || op.t === "highlight" || op.t === "ellipse")
             return Math.abs(op.w) < 3 || Math.abs(op.h) < 3;
         return Math.hypot(op.x2 - op.x1, op.y2 - op.y1) < 5;
     }
@@ -477,6 +500,8 @@ Item {
         readonly property bool isText: op !== null && op.t === "text"
         readonly property bool isMarker: op !== null && op.t === "marker"
         readonly property bool isHighlight: op !== null && op.t === "highlight"
+        readonly property bool isEllipse: op !== null && op.t === "ellipse"
+        readonly property bool ellipseFill: isEllipse && op.f === "fill"
         property string fontFamily: "sans-serif"
         readonly property string strokePath: isBrush ? shape.brushPath(op.p) : ""
         readonly property bool isRect: op !== null && op.t === "rect"
@@ -578,6 +603,23 @@ Item {
 
                 PathSvg {
                     path: shape.strokePath
+                }
+
+            }
+
+            // Circle: outline or filled
+            ShapePath {
+                strokeColor: shape.isEllipse && !shape.ellipseFill ? shape.col : "transparent"
+                strokeWidth: shape.sw
+                fillColor: shape.ellipseFill ? shape.col : "transparent"
+
+                PathAngleArc {
+                    centerX: shape.isEllipse ? shape.op.x + shape.op.w / 2 : 0
+                    centerY: shape.isEllipse ? shape.op.y + shape.op.h / 2 : 0
+                    radiusX: shape.isEllipse ? Math.abs(shape.op.w) / 2 : 0
+                    radiusY: shape.isEllipse ? Math.abs(shape.op.h) / 2 : 0
+                    startAngle: 0
+                    sweepAngle: 360
                 }
 
             }
@@ -887,6 +929,7 @@ Item {
             return ins && editor.hitShape(lx, ly) >= 0 ? Qt.OpenHandCursor : Qt.ArrowCursor;
         }
         onPressed: (mouse) => {
+            editor.shiftHeld = (mouse.modifiers & Qt.ShiftModifier) !== 0;
             if (!editor.area)
                 return ;
             if (editor.colourOpen) {
@@ -957,6 +1000,7 @@ Item {
             editor.drawing(editor.makeOp(sx, sy, sx, sy));
         }
         onPositionChanged: (mouse) => {
+            editor.shiftHeld = (mouse.modifiers & Qt.ShiftModifier) !== 0;
             const lx = mouse.x - editor.ax, ly = mouse.y - editor.ay;
             if (action === "erase") {
                 eraseTo(lx, ly);
@@ -977,6 +1021,7 @@ Item {
             }
         }
         onReleased: (mouse) => {
+            editor.shiftHeld = (mouse.modifiers & Qt.ShiftModifier) !== 0;
             const was = action;
             action = "";
             if (was !== "draw")
@@ -1157,6 +1202,16 @@ Item {
 
             ToolButton {
                 theme: editor.theme
+                label: "Circle"
+                icon: "edit-circle"
+                key: "C"
+                tip: "Drag inside the area to draw an ellipse. Hold Shift for a circle."
+                selected: editor.tool === "ellipse"
+                onClicked: editor.toolPicked("ellipse")
+            }
+
+            ToolButton {
+                theme: editor.theme
                 label: "Brush"
                 icon: "edit-brush"
                 key: "D"
@@ -1311,6 +1366,15 @@ Item {
                 tip: "Put a translucent box behind the text."
                 selected: editor.shownStyle.textFill
                 onClicked: editor.styleEdited("textFill", !selected, true)
+            }
+
+            OptionPill {
+                theme: editor.theme
+                visible: editor.optsType === "ellipse"
+                label: "Fill"
+                tip: "Fill the circle with the colour."
+                selected: editor.shownStyle.circleFill
+                onClicked: editor.styleEdited("circleFill", !selected, true)
             }
 
             OptionPill {

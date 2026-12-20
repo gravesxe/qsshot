@@ -61,7 +61,8 @@ Scope {
     // Shapes in area coordinates ({t: "arrow", x1, y1, x2, y2, c, s, r, o}
     // or {t: "rect", x, y, w, h, c, s, r, f, b} or {t: "brush", p: [x, y,
     // ...], c, s} or {t: "line", x1, y1, x2, y2, c, s, r} or {t: "marker", x,
-    // y, d, n, c, tc, size} or {t: "highlight", x, y, w, h, c}; see
+    // y, d, n, c, tc, size} or {t: "highlight", x, y, w, h, c} or {t:
+    // "ellipse", x, y, w, h, c, s, f}; see
     // scripts/edit.rs),
     // newest on top. Undo keeps whole lists: editPast before each change,
     // editFuture the undone ones.
@@ -95,7 +96,8 @@ Scope {
         "boxRound": chosenEditStyle.boxRound ?? theme.editRound,
         "boxStyle": chosenEditStyle.boxStyle ?? theme.editBox,
         "textFill": chosenEditStyle.textFill ?? theme.editTextBackground,
-        "highlightLine": chosenEditStyle.highlightLine ?? theme.editHighlight === "line"
+        "highlightLine": chosenEditStyle.highlightLine ?? theme.editHighlight === "line",
+        "circleFill": chosenEditStyle.circleFill ?? theme.editCircle === "fill"
     })
     // The colour panel under the editor's toolbar is open
     property bool editColourOpen: false
@@ -1031,6 +1033,8 @@ Scope {
             op.o = value;
         else if (op.t === "rect" && key === "boxRound")
             op.r = value ? theme.editRadius : 0;
+        else if (op.t === "ellipse" && key === "circleFill")
+            op.f = value ? "fill" : undefined;
         else if (op.t === "rect" && key === "boxStyle")
             Object.assign(op, editBoxFields(value));
         else if (op.t === "text" && key === "textFill")
@@ -2407,6 +2411,12 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
             }
 
             Shortcut {
+                sequence: "c"
+                enabled: root.editing && !root.picking
+                onActivated: root.editTool = "ellipse"
+            }
+
+            Shortcut {
                 sequence: "l"
                 enabled: root.editing && !root.picking
                 onActivated: root.editTool = "line"
@@ -2561,7 +2571,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 
             Shortcut {
                 sequence: "c"
-                enabled: !root.capturing && !root.picking && root.shown("clipboard")
+                // The editor's Circle key wins while editing
+                enabled: !root.capturing && !root.picking && !root.editing && root.shown("clipboard")
                 onActivated: root.cycleClipboard()
             }
 

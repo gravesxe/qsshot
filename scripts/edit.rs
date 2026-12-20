@@ -62,6 +62,8 @@ enum BoxStyle {
 enum Op {
     Arrow { x1: f32, y1: f32, x2: f32, y2: f32, color: Color, width: f32, round: bool, open: bool },
     Rect { x: f32, y: f32, w: f32, h: f32, color: Color, width: f32, radius: f32, style: BoxStyle, blur: f32 },
+    /// Ellipse in the box x, y, w, h (any corner order), outline or filled
+    Ellipse { x: f32, y: f32, w: f32, h: f32, color: Color, width: f32, fill: bool },
     Line { x1: f32, y1: f32, x2: f32, y2: f32, color: Color, width: f32, round: bool },
     Brush { pts: Vec<Pt>, color: Color, width: f32 },
     Text(TextOp),
@@ -186,6 +188,19 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
                 radius: opt_num(op, "r")?.max(0.0),
                 style: BoxStyle::Fill,
                 blur: 0.0,
+            },
+            Some("ellipse") => Op::Ellipse {
+                x: num(op, "x")?,
+                y: num(op, "y")?,
+                w: num(op, "w")?,
+                h: num(op, "h")?,
+                color,
+                width,
+                fill: match op.get("f").and_then(Value::as_str).unwrap_or("") {
+                    "" | "outline" => false,
+                    "fill" => true,
+                    other => return Err(format!("unknown circle style {other:?}")),
+                },
             },
             Some("line") => Op::Line {
                 x1: num(op, "x1")?,
@@ -535,6 +550,18 @@ fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
                     }
                 }
             }
+            Op::Ellipse { x, y, w, h, color, width, fill } => {
+                let (l, r) = (x.min(x + w) * sx, x.max(x + w) * sx);
+                let (tp, b) = (y.min(y + h) * sy, y.max(y + h) * sy);
+                let Some(path) = tiny_skia::Rect::from_ltrb(l, tp, r, b).and_then(PathBuilder::from_oval) else {
+                    continue;
+                };
+                if fill {
+                    pixmap.fill_path(&path, &paint(color), FillRule::Winding, t, None);
+                } else {
+                    pixmap.stroke_path(&path, &paint(color), &Stroke { width: width * sw, ..Stroke::default() }, t, None);
+                }
+            }
             Op::Line { x1, y1, x2, y2, color, width, round } => {
                 let mut pb = PathBuilder::new();
                 pb.move_to(x1 * sx, y1 * sy);
@@ -862,6 +889,17 @@ mod tests {
         // 40 % red over white
         assert!(r == 255 && (150..=156).contains(&g) && g == b, "{:?}", (r, g, b));
         assert_eq!(rgb(&p, 20, 25), WHITE);
+    }
+
+    #[test]
+    fn ellipse_outline_and_fill() {
+        let p = drawn(100, 60, r##"{"w":100,"h":60,"ops":[{"t":"ellipse","x":90,"y":50,"w":-80,"h":-40,"c":"#ff0000","s":4}]}"##);
+        assert_eq!(rgb(&p, 10, 30), RED); // left edge, dragged backwards
+        assert_eq!(rgb(&p, 50, 30), WHITE); // hollow
+        assert_eq!(rgb(&p, 12, 12), WHITE); // the box's corner is outside
+        let p = drawn(100, 60, r##"{"w":100,"h":60,"ops":[{"t":"ellipse","x":10,"y":10,"w":80,"h":40,"c":"#ff0000","s":4,"f":"fill"}]}"##);
+        assert_eq!(rgb(&p, 50, 30), RED);
+        assert!(parse_doc(r##"{"w":1,"h":1,"ops":[{"t":"ellipse","x":0,"y":0,"w":1,"h":1,"c":"#ff0000","s":1,"f":"blur"}]}"##).is_err());
     }
 
     #[test]
