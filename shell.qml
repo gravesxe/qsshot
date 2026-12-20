@@ -1662,6 +1662,13 @@ qss_cursor_hide() {
             sleep 0.05; continue
         fi
         qss_sq cur2 || { sleep 1.1; break; }
+        # The square's top 8 rows never hold the cursor (it reaches at most
+        # half its size above the hotspot, which sits 32 rows down): a
+        # change there since before the switch is moving content, which
+        # can also change the hotspot's pixels with the cursor still drawn
+        if [ "$qss_hy" -ge 32 ] && ! cmp -s -n 1549 "$qss_dir/cur0.ppm" "$qss_dir/cur2.ppm"; then
+            qss_moved=1; continue
+        fi
         if [ "$(qss_hot "$qss_dir/cur2.ppm")" != "$qss_hot0" ]; then
             cmp -s "$qss_dir/cur1.ppm" "$qss_dir/cur2.ppm" && break
             [ "$qss_el" -ge 1100 ] && break
@@ -2194,7 +2201,10 @@ qss_early=; [ -z "$d" ] || qss_early=1
 [ -n "$d" ] || d=$(mktemp -d "$r/qsshot-still.XXXXXX") || exit 1
 qss_dir=$d; qss_keep=
 trap 'qss_cursor_show; [ -n "$qss_keep" ] || rm -rf "$d"' EXIT; trap 'exit 130' HUP INT TERM
-box=
+box=; sbox=
+cs=\${HYPRCURSOR_SIZE:-\${XCURSOR_SIZE:-24}}
+case $cs in ''|*[!0-9]*) cs=24 ;; esac
+[ "$cs" -ge 8 ] && [ "$cs" -le 256 ] || cs=24
 if [ -n "$qss_early" ]; then set -- $(cat "$d/cursor" 2>/dev/null); else set -- $(hyprctl cursorpos 2>/dev/null | tr -d ,); fi
 if [ $# -eq 2 ]; then
     cx=$1; cy=$2
@@ -2205,6 +2215,12 @@ if [ $# -eq 2 ]; then
         box="$x1,$y1 $((x2 - x1))x$((y2 - y1))"
         # The same box in the monitor's own still
         bmon=$n; bcrop="$((x2 - x1))x$((y2 - y1))+$((x1 - x))+$((y1 - y))"; bw=$((x2 - x1)); bh=$((y2 - y1))
+        # Just the cursor (moving content): half its size up and left of
+        # the hotspot, its size + 2 down and right, so any shape fits
+        # (Bibata 24 arrow: -2..+16, -1..+21)
+        s1=$((cx - cs / 2 > x ? cx - cs / 2 : x)); t1=$((cy - cs / 2 > y ? cy - cs / 2 : y))
+        s2=$((cx + cs + 2 < x + w ? cx + cs + 2 : x + w)); t2=$((cy + cs + 2 < y + h ? cy + cs + 2 : y + h))
+        sbox="$s1 $t1 $((s2 - s1)) $((t2 - t1))"; scrop="$((s2 - s1))x$((t2 - t1))+$((s1 - x))+$((t1 - y))"
     done <<EOF
 $qss_mons
 EOF
@@ -2213,17 +2229,27 @@ qss_grab() { p=; for o in ${outs}; do timeout 5 grim -t ppm -o "$o" "$d/$1-$o.pp
 [ -n "$qss_early" ] || qss_grab c
 qss_cursor_hide
 qss_grab n
+moving=
 if [ -n "$box" ]; then
-    timeout 2 grim -t ppm -g "$box" "$d/patch.ppm" && sleep 0.06 && timeout 2 grim -t ppm -g "$box" "$d/b2.ppm" \
-        && cmp -s "$d/patch.ppm" "$d/b2.ppm" || box=
+    if timeout 2 grim -t ppm -g "$box" "$d/patch.ppm" && sleep 0.06 && timeout 2 grim -t ppm -g "$box" "$d/b2.ppm"; then
+        cmp -s "$d/patch.ppm" "$d/b2.ppm" || { moving=1; box=; }
+    else
+        box=
+    fi
     rm -f "$d/b2.ppm"
 fi
-# The patch covers the cursor seamlessly only if everything that differs
-# from the c- still (the cursor, a hover effect it ended) lies inside the
-# box: something reaching its edge (a highlighted row, a video) would show
-# a seam, so then Hide uses the n- stills instead. Needs ImageMagick.
-if [ -n "$box" ]; then
-    im=$(command -v magick || command -v convert) || box=
+im=$(command -v magick || command -v convert) || { box=; moving=; }
+# Moving content (a video) under the cursor: keep the key-press frame and
+# cover just the cursor with the same spot of the n- still (later, so a
+# small square of the video may not line up)
+if [ -n "$moving" ] && [ -n "$sbox" ] && "$im" "$d/n-$bmon.ppm" -crop "$scrop" +repage "$d/patch.ppm" 2>/dev/null; then
+    box=$(printf '%s' "$sbox" | awk '{print $1 "," $2 " " $3 "x" $4}')
+fi
+# Still content: the patch covers the cursor seamlessly only if everything
+# that differs from the c- still (the cursor, a hover effect it ended) lies
+# inside the box: something reaching its edge (a highlighted row) would
+# show a seam, so then Hide uses the n- stills instead.
+if [ -n "$box" ] && [ -z "$moving" ]; then
     [ -z "$box" ] || set -- $("$im" "(" "$d/c-$bmon.ppm" -crop "$bcrop" +repage ")" "$d/patch.ppm" -compose difference -composite \
         -colorspace gray -threshold 0 -format '%@' info: 2>/dev/null | tr 'x+' '  ')
     # %@ is WxH+X+Y of the differing pixels (no difference: the whole box or 0x0)
