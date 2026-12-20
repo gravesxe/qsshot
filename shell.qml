@@ -1007,6 +1007,65 @@ Scope {
     }
 
     // Call before a change that undo should take back
+    // Alt + drag inside the area moves it (EditLayer areaMoved). The shapes
+    // stay on the screen content they mark: their coordinates, and the
+    // undo history's, shift back by the move. The area stays inside the
+    // box round all monitors. Not an undo step itself.
+    property var editMoveStart: null
+
+    function shiftedOp(op, dx, dy) {
+        const o = Object.assign({}, op);
+        if (o.t === "arrow" || o.t === "line") {
+            o.x1 += dx;
+            o.y1 += dy;
+            o.x2 += dx;
+            o.y2 += dy;
+        } else if (o.t === "brush") {
+            o.p = o.p.map((v, k) => v + (k % 2 ? dy : dx));
+        } else {
+            o.x += dx;
+            o.y += dy;
+        }
+        return o;
+    }
+
+    function editMoveArea(phase, gx, gy) {
+        const a = root.editArea;
+        if (!a)
+            return ;
+        if (phase === "begin") {
+            root.commitTyping();
+            root.editColourOpen = false;
+            root.editSizeOpen = false;
+            root.editMoveStart = { "px": gx, "py": gy, "area": a, "ops": root.editOps };
+            return ;
+        }
+        const st = root.editMoveStart;
+        if (!st)
+            return ;
+        let nx = st.area.x, ny = st.area.y;
+        if (phase !== "cancel") {
+            const sc = Quickshell.screens;
+            const l = Math.min(...sc.map((m) => m.x)), t = Math.min(...sc.map((m) => m.y));
+            const r = Math.max(...sc.map((m) => m.x + m.width)), b = Math.max(...sc.map((m) => m.y + m.height));
+            nx = Math.round(Math.max(l, Math.min(r - a.w, st.area.x + gx - st.px)));
+            ny = Math.round(Math.max(t, Math.min(b - a.h, st.area.y + gy - st.py)));
+        }
+        const dx = nx - st.area.x, dy = ny - st.area.y;
+        const shift = (ops) => ops.map((op) => shiftedOp(op, -dx, -dy));
+        // Moved back to where it was: the area as it came (window, screen)
+        root.editArea = dx === 0 && dy === 0 ? st.area : Object.assign({}, a, { "x": nx, "y": ny, "lx": nx, "ly": ny, "screen": "*" });
+        root.editOps = shift(st.ops);
+        regionSelection.show(nx, ny, a.w, a.h);
+        if (phase === "move")
+            return ;
+        root.editMoveStart = null;
+        if (dx !== 0 || dy !== 0) {
+            root.editPast = root.editPast.map(shift);
+            root.editFuture = root.editFuture.map(shift);
+        }
+    }
+
     function pushEditHistory() {
         root.editPast = root.editPast.concat([root.editOps]);
         root.editFuture = [];
@@ -2879,6 +2938,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                         root.editColourOpen = false;
                 }
                 onTypeAt: (index, x, y) => root.startTyping(index, x, y)
+                onAreaMoved: (phase, gx, gy) => root.editMoveArea(phase, gx, gy)
                 onTypedText: (text) => root.typedText(text)
                 onTypedOp: (op) => root.editTypingOp = op
                 onTypingDone: root.commitTyping()

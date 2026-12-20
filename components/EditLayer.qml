@@ -118,6 +118,9 @@ Item {
     signal erased(int index)
     // Box or Circle eraser: these shapes go (one undo step)
     signal erasedAll(var indices)
+    // Alt + drag inside the area: move it ("begin", "move", "end",
+    // "cancel"; global pointer position)
+    signal areaMoved(string phase, real gx, real gy)
     signal drawing(var op)
     signal drawn(var op)
     signal leave(bool keepBox)
@@ -1426,6 +1429,8 @@ Item {
             const outside = editor.canReselect ? Qt.CrossCursor : Qt.ArrowCursor;
             if (action === "outside")
                 return outside;
+            if (action === "areaMove")
+                return Qt.ClosedHandCursor;
             if (editor.tool === "text")
                 return ins ? Qt.IBeamCursor : outside;
             if (editor.tool === "eraser")
@@ -1451,6 +1456,12 @@ Item {
             if (editor.colourOpen) {
                 // A press outside the colour panel closes it, nothing else
                 editor.colourToggled(false);
+                return ;
+            }
+            if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.AltModifier) && inside(mouse.x, mouse.y)) {
+                // Alt + drag: move the area, whatever the tool
+                action = "areaMove";
+                editor.areaMoved("begin", mouse.x + editor.offsetX, mouse.y + editor.offsetY);
                 return ;
             }
             const inText = editor.tool === "text" && mouse.button === Qt.LeftButton && inside(mouse.x, mouse.y);
@@ -1552,6 +1563,8 @@ Item {
                     editor.reselect("move", gx, gy);
             } else if (action === "erase") {
                 eraseTo(lx, ly);
+            } else if (action === "areaMove") {
+                editor.areaMoved("move", mouse.x + editor.offsetX, mouse.y + editor.offsetY);
             } else if (action === "eraseRegion") {
                 editor.eraseRegion = editor.eraseRegionFor(sx, sy, lx, ly);
             } else if (action === "draw" && editor.tool === "brush" && straight) {
@@ -1594,6 +1607,10 @@ Item {
             editor.shiftHeld = (mouse.modifiers & Qt.ShiftModifier) !== 0;
             const was = action;
             action = "";
+            if (was === "areaMove") {
+                editor.areaMoved("end", mouse.x + editor.offsetX, mouse.y + editor.offsetY);
+                return ;
+            }
             if (was === "eraseRegion") {
                 const r = editor.eraseRegionFor(sx, sy, mouse.x - editor.ax, mouse.y - editor.ay);
                 editor.eraseRegion = null;
@@ -1643,6 +1660,8 @@ Item {
                 editor.drawn(op);
         }
         onCanceled: {
+            if (action === "areaMove")
+                editor.areaMoved("cancel", 0, 0);
             editor.band = null;
             editor.eraseRegion = null;
             if (action === "outside" && editor.reselecting)
