@@ -147,7 +147,7 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
             .and_then(parse_color)
             .ok_or("missing or bad colour \"c\"")?;
         // Text has no line width
-        let width = if matches!(op.get("t").and_then(Value::as_str), Some("text" | "marker")) { 1.0 } else { num(op, "s")?.max(0.5) };
+        let width = if matches!(op.get("t").and_then(Value::as_str), Some("text" | "marker" | "highlight")) { 1.0 } else { num(op, "s")?.max(0.5) };
         ops.push(match op.get("t").and_then(Value::as_str) {
             Some("arrow") => Op::Arrow {
                 x1: num(op, "x1")?,
@@ -174,6 +174,18 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
                     other => return Err(format!("unknown box style {other:?}")),
                 },
                 blur: opt_num(op, "b")?.max(0.0),
+            },
+            // A highlight is a filled box in a translucent colour
+            Some("highlight") => Op::Rect {
+                x: num(op, "x")?,
+                y: num(op, "y")?,
+                w: num(op, "w")?,
+                h: num(op, "h")?,
+                color,
+                width,
+                radius: opt_num(op, "r")?.max(0.0),
+                style: BoxStyle::Fill,
+                blur: 0.0,
             },
             Some("line") => Op::Line {
                 x1: num(op, "x1")?,
@@ -841,6 +853,15 @@ mod tests {
         // The digit is white ink near the centre
         assert!((40..60).any(|x| (40..60).any(|y| rgb(&p, x, y) == WHITE)));
         assert!(parse_doc(r##"{"w":1,"h":1,"ops":[{"t":"marker","x":0,"y":0,"d":4,"c":"#ff0000","tc":"#fff","size":3}]}"##).is_err());
+    }
+
+    #[test]
+    fn highlight_is_translucent() {
+        let p = drawn(40, 40, r##"{"w":40,"h":40,"ops":[{"t":"highlight","x":10,"y":10,"w":20,"h":10,"c":"#ff000066"}]}"##);
+        let (r, g, b) = rgb(&p, 20, 15);
+        // 40 % red over white
+        assert!(r == 255 && (150..=156).contains(&g) && g == b, "{:?}", (r, g, b));
+        assert_eq!(rgb(&p, 20, 25), WHITE);
     }
 
     #[test]

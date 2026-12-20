@@ -61,7 +61,8 @@ Scope {
     // Shapes in area coordinates ({t: "arrow", x1, y1, x2, y2, c, s, r, o}
     // or {t: "rect", x, y, w, h, c, s, r, f, b} or {t: "brush", p: [x, y,
     // ...], c, s} or {t: "line", x1, y1, x2, y2, c, s, r} or {t: "marker", x,
-    // y, d, n, c, tc, size}; see scripts/edit.rs),
+    // y, d, n, c, tc, size} or {t: "highlight", x, y, w, h, c}; see
+    // scripts/edit.rs),
     // newest on top. Undo keeps whole lists: editPast before each change,
     // editFuture the undone ones.
     property var editOps: []
@@ -93,7 +94,8 @@ Scope {
         "lineRound": chosenEditStyle.lineRound ?? theme.editRound,
         "boxRound": chosenEditStyle.boxRound ?? theme.editRound,
         "boxStyle": chosenEditStyle.boxStyle ?? theme.editBox,
-        "textFill": chosenEditStyle.textFill ?? theme.editTextBackground
+        "textFill": chosenEditStyle.textFill ?? theme.editTextBackground,
+        "highlightLine": chosenEditStyle.highlightLine ?? theme.editHighlight === "line"
     })
     // The colour panel under the editor's toolbar is open
     property bool editColourOpen: false
@@ -1019,7 +1021,8 @@ Scope {
             return ;
         const op = Object.assign({}, root.editOps[i]);
         if (key === "colour")
-            op.c = value;
+            // A highlight keeps its opacity
+            op.c = op.t === "highlight" ? value.substr(0, 7) + op.c.substr(7) : value;
         else if (op.t === "arrow" && key === "arrowRound")
             op.r = value;
         else if (op.t === "line" && key === "lineRound")
@@ -2392,6 +2395,12 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
             }
 
             Shortcut {
+                sequence: "h"
+                enabled: root.editing && !root.picking
+                onActivated: root.editTool = "highlight"
+            }
+
+            Shortcut {
                 sequence: "l"
                 enabled: root.editing && !root.picking
                 onActivated: root.editTool = "line"
@@ -2653,6 +2662,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 textSize: overlay.themeRef.editTextSize
                 textFont: overlay.themeRef.editFont
                 markerSize: overlay.themeRef.editMarkerSize
+                highlightHeight: overlay.themeRef.editHighlightHeight
+                highlightOpacity: overlay.themeRef.editHighlightOpacity
                 style: root.editStyle
                 strokeWidth: overlay.themeRef.editWidth
                 radius: overlay.themeRef.editRadius

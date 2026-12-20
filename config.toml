@@ -261,6 +261,12 @@ blur = 8
 textSize = 20
 # Diameter of a numbered marker (the Marker tool, M), in pixels
 markerSize = 28
+# Highlighter (H): "box" (drag any box) or "line" (drag along a line of
+# text: a band highlightHeight pixels tall). The Line pill switches it.
+highlight = "box"
+highlightHeight = 22
+# How see-through a highlight is: 0.05 (faint) to 1 (solid)
+highlightOpacity = 0.4
 # Start text with a translucent box behind it (the Fill pill changes it)
 textBackground = false
 # Font for text, a fontconfig family name ("Inter", "sans-serif", ...),

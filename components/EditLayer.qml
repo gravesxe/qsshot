@@ -69,6 +69,9 @@ Item {
     property string textFont: "Atkinson Hyperlegible Next"
     // Numbered marker: circle diameter in px ([edit] markerSize)
     property real markerSize: 28
+    // Highlighter: a band this tall in Line mode, and the colour's opacity
+    property real highlightHeight: 22
+    property real highlightOpacity: 0.4
     // The next marker's number: one more than the highest one there
     readonly property int nextMarker: ops.reduce((n, op) => op.t === "marker" ? Math.max(n, op.n) : n, 0) + 1
     // The typed text as an op, measured like the preview draws it
@@ -113,7 +116,7 @@ Item {
 
     // Which shape the option pills are for: the tool's, or with Select the
     // picked shape's ("" = none)
-    readonly property string optsType: typing ? "text" : tool === "select" ? (selectedOp ? selectedOp.t : "") : (["arrow", "line", "rect", "brush", "text", "marker"].indexOf(tool) !== -1 ? tool : "")
+    readonly property string optsType: typing ? "text" : tool === "select" ? (selectedOp ? selectedOp.t : "") : (["arrow", "line", "rect", "brush", "text", "marker", "highlight"].indexOf(tool) !== -1 ? tool : "")
     // The options the pills show: the picked shape's, else the tool's
     readonly property var shownStyle: {
         if (typing)
@@ -123,7 +126,7 @@ Item {
             return style;
         return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline", "textFill": !!op.bc };
     }
-    readonly property bool colourShown: optsType === "arrow" || optsType === "line" || optsType === "brush" || optsType === "text" || optsType === "marker" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
+    readonly property bool colourShown: optsType === "arrow" || optsType === "line" || optsType === "brush" || optsType === "text" || optsType === "marker" || optsType === "highlight" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
     onColourShownChanged: {
         if (!colourShown && colourOpen)
             colourToggled(false);
@@ -133,6 +136,13 @@ Item {
         const st = editor.style, c = st.colour, s = editor.strokeWidth;
         if (editor.tool === "marker")
             return markerOp(x2, y2, editor.nextMarker, c);
+        if (editor.tool === "highlight") {
+            const hc = highlightColour(c);
+            // Line: a band along the drag, on the line the press was on
+            if (st.highlightLine)
+                return { t: "highlight", x: Math.min(x1, x2), y: y1 - editor.highlightHeight / 2, w: Math.abs(x2 - x1), h: editor.highlightHeight, c: hc };
+            return { t: "highlight", x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1), c: hc };
+        }
         if (editor.tool === "rect") {
             const op = { t: "rect", x: x1, y: y1, w: x2 - x1, h: y2 - y1, c: c, s: s };
             if (st.boxRound)
@@ -163,6 +173,12 @@ Item {
     function markerOp(x, y, n, c) {
         const d = editor.markerSize;
         return { t: "marker", x: x, y: y, d: d, n: n, c: c, tc: markerInk(c), size: Math.round(d * (n < 10 ? 0.55 : n < 100 ? 0.48 : 0.36)) };
+    }
+
+    // The colour at the highlighter's opacity ("#rrggbbaa")
+    function highlightColour(hex) {
+        const a = Math.round(Math.max(0, Math.min(1, editor.highlightOpacity)) * 255);
+        return hex.substr(0, 7) + (a < 16 ? "0" : "") + a.toString(16);
     }
 
     function markerInk(hex) {
@@ -273,8 +289,8 @@ Item {
             } else {
                 const b = bounds(op);
                 const inOuter = x >= b.l - tol && x <= b.r + tol && y >= b.t - tol && y <= b.b + tol;
-                // A filled or blurred box is picked anywhere inside
-                const inInner = !op.f && x > b.l + tol && x < b.r - tol && y > b.t + tol && y < b.b - tol;
+                // A filled, blurred or highlight box is picked anywhere inside
+                const inInner = !op.f && op.t !== "highlight" && x > b.l + tol && x < b.r - tol && y > b.t + tol && y < b.b - tol;
                 if (inOuter && !inInner)
                     return i;
             }
@@ -376,7 +392,7 @@ Item {
                 len += Math.hypot(op.p[k + 2] - op.p[k], op.p[k + 3] - op.p[k + 1]);
             return len < 3;
         }
-        if (op.t === "rect")
+        if (op.t === "rect" || op.t === "highlight")
             return Math.abs(op.w) < 3 || Math.abs(op.h) < 3;
         return Math.hypot(op.x2 - op.x1, op.y2 - op.y1) < 5;
     }
@@ -458,6 +474,7 @@ Item {
         readonly property bool isLine: op !== null && op.t === "line"
         readonly property bool isText: op !== null && op.t === "text"
         readonly property bool isMarker: op !== null && op.t === "marker"
+        readonly property bool isHighlight: op !== null && op.t === "highlight"
         property string fontFamily: "sans-serif"
         readonly property string strokePath: isBrush ? shape.brushPath(op.p) : ""
         readonly property bool isRect: op !== null && op.t === "rect"
@@ -589,6 +606,16 @@ Item {
             font.family: shape.fontFamily
             font.pixelSize: shape.isText ? shape.op.size : 12
             font.weight: Font.Bold
+        }
+
+        // Highlight: a translucent box (its colour carries the opacity)
+        Rectangle {
+            visible: shape.isHighlight
+            x: shape.isHighlight ? shape.op.x : 0
+            y: shape.isHighlight ? shape.op.y : 0
+            width: shape.isHighlight ? shape.op.w : 0
+            height: shape.isHighlight ? shape.op.h : 0
+            color: shape.col
         }
 
         // Numbered marker: the circle, then the number centred by its ink
@@ -1116,6 +1143,16 @@ Item {
 
             ToolButton {
                 theme: editor.theme
+                label: "Highlight"
+                icon: "edit-highlight"
+                key: "H"
+                tip: "Drag to lay a translucent box over something. With Line on, drag along a line of text to mark it."
+                selected: editor.tool === "highlight"
+                onClicked: editor.toolPicked("highlight")
+            }
+
+            ToolButton {
+                theme: editor.theme
                 label: "Marker"
                 icon: "edit-marker"
                 key: "M"
@@ -1211,6 +1248,16 @@ Item {
                 tip: "Draw the head as two lines instead of a filled triangle."
                 selected: editor.shownStyle.arrowOpen
                 onClicked: editor.styleEdited("arrowOpen", !selected, true)
+            }
+
+            OptionPill {
+                theme: editor.theme
+                // Only while drawing: a drawn highlight is a box either way
+                visible: editor.optsType === "highlight" && editor.tool === "highlight"
+                label: "Line"
+                tip: "Drag along a line of text: a band of fixed height at the line you press on. Off: drag any box."
+                selected: editor.shownStyle.highlightLine
+                onClicked: editor.styleEdited("highlightLine", !selected, true)
             }
 
             OptionPill {
