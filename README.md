@@ -80,6 +80,7 @@ gradia is used only for Edit on its own (or with `shift + a`). It starts detache
 With Edit on, the area you pick stays on screen instead of being captured. This works for a region, a window, `s` (the monitor) and `a` (all monitors).
 
 - Drag inside the area to draw. **Arrow** (`a`), **Line** (`l`), **Box** (`r` or `b`) and **Brush** (`d`, freehand) are on the toolbar under the area. Its size ("701 × 450") stays above the area while you draw.
+- **Brush** smooths out hand jitter as you draw (`smooth = false` turns it off). Hold still for a moment at the end of a roughly straight stroke and it snaps to a straight line; keep moving to place its end, then let go. It becomes a Line, with end handles (`straighten = false` turns this off).
 - **Text** (`t`): click inside the area and type. `enter` ends the text, `shift + enter` starts a new line, `esc` or a click elsewhere ends it too. Click a text with the Text tool to change it; delete all of it to remove it. **Fill** puts a translucent box behind it (dark behind light text, light behind dark).
 - **Circle** (`c`): drag inside the area to draw an ellipse; hold `shift` while dragging for a circle. **Fill** fills it. Select picks an outline circle by its edge, a filled one anywhere inside, and resizes it by the handles of the box around it. The overlay's `c` (Clipboard) is off while editing.
 - **Highlight** (`h`): drag to lay a translucent box over something. With the **Line** pill on, drag along a line of text instead: you get a band of fixed height on the line you pressed on, however the drag wanders up or down. Either way it is a box afterwards, which Select moves and resizes (grab it anywhere inside).
@@ -109,6 +110,8 @@ textSize = 20         # text size in pixels
 textBackground = false  # start text with Fill on
 markerSize = 28       # diameter of a numbered marker, in pixels
 circle = "outline"    # or "fill"
+smooth = 2            # brush smoothing: false (off), or 1 to 10
+straighten = true     # hold still at the end of a stroke to make it a straight line
 highlight = "box"     # or "line": what the Highlight tool starts with
 highlightHeight = 22  # height of a Line highlight, in pixels
 highlightOpacity = 0.4  # 0.05 (faint) to 1 (solid)

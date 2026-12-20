@@ -74,6 +74,10 @@ Item {
     property real highlightOpacity: 0.4
     // Shift is held during the drag: a circle stays round
     property bool shiftHeld: false
+    // Brush: smoothing passes (0 = off), and holding still at the end of a
+    // nearly straight stroke turns it into a straight line
+    property int smoothPasses: 2
+    property bool straighten: true
     // The next marker's number: one more than the highest one there
     readonly property int nextMarker: ops.reduce((n, op) => op.t === "marker" ? Math.max(n, op.n) : n, 0) + 1
     // The typed text as an op, measured like the preview draws it
@@ -253,7 +257,54 @@ Item {
     // A brush stroke from its points ([x, y] pairs, flattened as hqf-edit
     // reads them)
     function brushOp(pts) {
-        return { t: "brush", p: pts.slice(), c: editor.style.colour, s: editor.strokeWidth };
+        return { t: "brush", p: smoothed(pts, editor.smoothPasses), c: editor.style.colour, s: editor.strokeWidth };
+    }
+
+    // Hand jitter out of a stroke: each point moves to the mean of itself
+    // and its two neighbours on each side, `passes` times; the ends stay put
+    function smoothed(p, passes) {
+        let a = p.slice();
+        const n = a.length / 2;
+        if (n < 5)
+            return a;
+        for (let k = 0; k < passes; k++) {
+            const b = a.slice();
+            for (let i = 1; i < n - 1; i++) {
+                const r = Math.min(2, i, n - 1 - i);
+                let sx = 0, sy = 0;
+                for (let j = -r; j <= r; j++) {
+                    sx += a[2 * (i + j)];
+                    sy += a[2 * (i + j) + 1];
+                }
+                b[2 * i] = Math.round(sx / (2 * r + 1) * 10) / 10;
+                b[2 * i + 1] = Math.round(sy / (2 * r + 1) * 10) / 10;
+            }
+            a = b;
+        }
+        return a;
+    }
+
+    // A stroke close enough to its chord to mean a straight line: no point
+    // further from it than 12 % of its length (at least 10 px allowed)
+    function nearlyStraight(p) {
+        const n = p.length;
+        if (n < 4)
+            return false;
+        const x1 = p[0], y1 = p[1], x2 = p[n - 2], y2 = p[n - 1];
+        const len = Math.hypot(x2 - x1, y2 - y1);
+        if (len < 20)
+            return false;
+        const tol = Math.max(10, len * 0.12);
+        for (let i = 0; i < n; i += 2) {
+            if (distToSegment(p[i], p[i + 1], x1, y1, x2, y2) > tol)
+                return false;
+        }
+        return true;
+    }
+
+    // The straight line a held stroke snaps to (round ends, like the brush)
+    function straightOp(x1, y1, x2, y2) {
+        return { t: "line", x1: x1, y1: y1, x2: x2, y2: y2, c: editor.style.colour, s: editor.strokeWidth, r: true };
     }
 
     function distToSegment(px, py, x1, y1, x2, y2) {
@@ -871,6 +922,25 @@ Item {
         property bool changed: false
         // Brush: the stroke's points so far, flattened [x, y, ...]
         property var pts: []
+        // Brush: snapped to a straight line (held still at the end)
+        property bool straight: false
+        // Where the pointer last stopped, for the hold timer
+        property real stillX: 0
+        property real stillY: 0
+
+        // Held still long enough: a nearly straight stroke becomes a line,
+        // and moving on drags its end
+        property Timer holdTimer: Timer {
+            interval: 600
+            onTriggered: {
+                if (input.action !== "draw" || editor.tool !== "brush" || input.straight || !editor.straighten)
+                    return ;
+                if (!editor.nearlyStraight(input.pts))
+                    return ;
+                input.straight = true;
+                editor.drawing(editor.straightOp(input.pts[0], input.pts[1], input.stillX, input.stillY));
+            }
+        }
 
         function addPoint(x, y) {
             const n = pts.length;
@@ -994,7 +1064,11 @@ Item {
             action = "draw";
             if (editor.tool === "brush") {
                 pts = [];
+                straight = false;
+                stillX = sx;
+                stillY = sy;
                 addPoint(sx, sy);
+                holdTimer.restart();
                 return ;
             }
             editor.drawing(editor.makeOp(sx, sy, sx, sy));
@@ -1004,7 +1078,15 @@ Item {
             const lx = mouse.x - editor.ax, ly = mouse.y - editor.ay;
             if (action === "erase") {
                 eraseTo(lx, ly);
+            } else if (action === "draw" && editor.tool === "brush" && straight) {
+                editor.drawing(editor.straightOp(pts[0], pts[1], lx, ly));
             } else if (action === "draw" && editor.tool === "brush") {
+                // Moved off the spot it stopped at: wait for a new stop
+                if (Math.hypot(lx - stillX, ly - stillY) > 3) {
+                    stillX = lx;
+                    stillY = ly;
+                    holdTimer.restart();
+                }
                 if (addPoint(lx, ly) && pts.length >= 4)
                     editor.drawing(editor.brushOp(pts));
             } else if (action === "draw") {
@@ -1027,6 +1109,16 @@ Item {
             if (was !== "draw")
                 return ;
             const ex = mouse.x - editor.ax, ey = mouse.y - editor.ay;
+            holdTimer.stop();
+            if (editor.tool === "brush" && straight) {
+                straight = false;
+                const line = editor.straightOp(pts[0], pts[1], ex, ey);
+                if (editor.tooSmall(line))
+                    editor.drawing(null);
+                else
+                    editor.drawn(line);
+                return ;
+            }
             if (editor.tool === "brush") {
                 const n = pts.length;
                 if (pts[n - 2] !== Math.round(ex * 10) / 10 || pts[n - 1] !== Math.round(ey * 10) / 10)
@@ -1039,6 +1131,8 @@ Item {
                 editor.drawn(op);
         }
         onCanceled: {
+            holdTimer.stop();
+            straight = false;
             if (action === "draw")
                 editor.drawing(null);
             action = "";

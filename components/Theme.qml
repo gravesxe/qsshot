@@ -87,6 +87,16 @@ Scope {
         const v = Number(_get("editHighlightOpacity", 0.4));
         return isNaN(v) ? 0.4 : Math.max(0.05, Math.min(1, v));
     }
+    // Brush smoothing passes: false = off, true = the default 2, or 0 to 10
+    readonly property int editSmooth: {
+        const v = String(_get("editSmooth", 2)).trim().toLowerCase();
+        if (v === "false")
+            return 0;
+        if (v === "true")
+            return 2;
+        return Math.max(0, Math.min(10, Math.round(Number(v)) || 0));
+    }
+    readonly property bool editStraighten: String(_get("editStraighten", true)) !== "false"
     readonly property real editMarkerSize: Math.max(10, Number(_get("editMarkerSize", 28)) || 28)
     readonly property real editTextSize: Math.max(6, Number(_get("editTextSize", 20)) || 20)
     readonly property bool editTextBackground: String(_get("editTextBackground", false)) === "true"

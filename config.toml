@@ -259,6 +259,13 @@ box = "outline"
 blur = 8
 # Text size in pixels (at the screen's size)
 textSize = 20
+# Brush (D): smooth out hand jitter. false (or 0) turns it off; a number
+# from 1 to 10 sets how strong (true = 2). The stroke's shape stays.
+smooth = 2
+# Brush: hold still for a moment at the end of a roughly straight stroke and
+# it snaps to a straight line (keep moving to place its end), like drawing
+# on an iPad
+straighten = true
 # Diameter of a numbered marker (the Marker tool, M), in pixels
 markerSize = 28
 # Circle (C): "outline" or "fill". Hold Shift while dragging for a circle.

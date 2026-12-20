@@ -2681,6 +2681,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 textFont: overlay.themeRef.editFont
                 markerSize: overlay.themeRef.editMarkerSize
                 highlightHeight: overlay.themeRef.editHighlightHeight
+                smoothPasses: overlay.themeRef.editSmooth
+                straighten: overlay.themeRef.editStraighten
                 highlightOpacity: overlay.themeRef.editHighlightOpacity
                 style: root.editStyle
                 strokeWidth: overlay.themeRef.editWidth
