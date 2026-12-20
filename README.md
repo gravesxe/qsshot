@@ -351,7 +351,7 @@ It finds Quickshell as `quickshell`, `qs` or `noctalia-qs`, and finds `shell.qml
 
 ## Hyprland keybinds
 
-Add these to `hyprland.lua`:
+Add these to `hyprland.lua` (as many as you want):
 
 ```lua
 -- Open the overlay. Choose Edit, Save or Copy on the fly
