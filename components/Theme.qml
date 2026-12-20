@@ -75,6 +75,11 @@ Scope {
     // box "outline", "fill" or "blur" (the pills under the toolbar change them)
     // Shapes that start with Round on: true (all, the default), false
     // (none) or a list of "arrow", "line", "box"
+    // The editor's first tool ([edit] tool): its toolbar name, as the op name
+    readonly property string editTool: {
+        const names = { "select": "select", "arrow": "arrow", "line": "line", "box": "rect", "circle": "ellipse", "brush": "brush", "text": "text", "highlight": "highlight", "marker": "marker", "eraser": "eraser" };
+        return names[String(_get("editTool", "arrow")).trim().toLowerCase()] || "arrow";
+    }
     readonly property var editRoundShapes: {
         const v = source.editRound;
         if (Array.isArray(v))

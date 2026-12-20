@@ -247,6 +247,9 @@ sizeColor = "#ffffff"
 color = "accent"
 # Line width in pixels (at the screen's size; scaled with the image)
 width = 4
+# Tool picked when the editor opens: "select", "arrow", "line", "box",
+# "circle", "brush", "text", "highlight", "marker" or "eraser"
+tool = "arrow"
 # Round on for new shapes: rounded corners for arrow heads and boxes, round
 # ends for lines. true (all of them), false (none), or a list of the ones
 # that start rounded, e.g. ["arrow", "box"]. The Round pill switches it.

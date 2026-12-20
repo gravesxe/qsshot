@@ -73,7 +73,9 @@ Scope {
     property int editSelected: -1
     // The shape being drawn (shown on every monitor the area covers)
     property var editCurrent: null
-    property string editTool: "arrow"
+    // Starts as [edit] tool (theme.editTool); picking one keeps it for
+    // the rest of this run
+    property string editTool: theme.editTool
     onEditToolChanged: {
         commitTyping();
         editSelected = -1;
