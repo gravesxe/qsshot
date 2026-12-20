@@ -80,28 +80,35 @@ gradia is used only for Edit on its own (or with `shift + a`). It starts detache
 With Edit on, the area you pick stays on screen instead of being captured. This works for a region, a window, `s` (the monitor) and `a` (all monitors).
 
 - Drag inside the area to draw. **Arrow** (`a`), **Line** (`l`), **Box** (`r` or `b`) and **Brush** (`d`, freehand) are on the toolbar under the area. Its size ("701 × 450") stays above the area while you draw.
+- **Text** (`t`): click inside the area and type. `enter` ends the text, `shift + enter` starts a new line, `esc` or a click elsewhere ends it too. Click a text with the Text tool to change it; delete all of it to remove it. **Fill** puts a translucent box behind it (dark behind light text, light behind dark).
 - **Select** (`v`): drag a shape to move it, or drag one of its handles to resize it (an arrow's or a line's ends, a box's corners and sides, the corners and sides of the box around a brush stroke, which stretches the stroke). `delete` removes the picked shape. A shape is picked by its line, so you can reach shapes inside a box. Shapes stay separate until the capture.
-- Smaller pills under the toolbar change how the tool draws: **Colour**, **Round** (rounded corners, or round ends for a line), and **Open** (the arrow head as two lines) for Arrow, or **Fill** and **Blur** for Box. Brush has only Colour. A blur box blurs the screenshot under it instead of drawing lines, and covers shapes drawn before it. With Select, the pills show and change the picked shape.
-- **Colour** opens a panel: the palette, a colour square, hue and opacity sliders, and a hex code (`#rrggbb` or `#rrggbbaa`; `enter` applies it and closes the panel, `esc` closes it).
+- Smaller pills under the toolbar change how the tool draws: **Colour**, **Round** (rounded corners, or round ends for a line), and **Open** (the arrow head as two lines) for Arrow, or **Fill** and **Blur** for Box. Brush has only Colour, Text has Colour and Fill. Select moves a text. A blur box blurs the screenshot under it instead of drawing lines, and covers shapes drawn before it. With Select, the pills show and change the picked shape.
+- **Colour** opens a panel: the palette (the accent colour first), a colour square, hue and opacity sliders, and a hex code (`#rrggbb` or `#rrggbbaa`; `enter` applies it and closes the panel, `esc` closes it).
 - `ctrl + z` undoes the last change (a new shape, a move, a resize, a delete, a style change), `ctrl + shift + z` (or `ctrl + y`) redoes it.
 - `enter` (or **Done**) captures the area. Every other step then runs as usual.
 - Drag outside the area to pick a new one. The shapes go with the old area.
 - `esc` first lets go of the picked shape, then drops the area (a right click drops it too). One more `esc` quits.
-- The bar stays up while you draw, so you can still change options (file type, clipboard, Upload, ...). Editor keys win over the overlay's keys while you draw: `a`, `r`, `d` and `l` pick editor tools, so click the bar for All, Region or Lens. Picking another mode on the bar (Window, ...) or turning Edit off drops the area. `s` starts again on the whole monitor.
+- The bar stays up while you draw, so you can still change options (file type, clipboard, Upload, ...). Editor keys win over the overlay's keys while you draw: `a`, `r`, `d`, `l` and `t` pick editor tools, so click the bar for All, Region, Lens or Temp. Picking another mode on the bar (Window, ...) or turning Edit off drops the area. `s` starts again on the whole monitor.
 
 The shapes are drawn into the image by the `hqf-edit` helper after the capture and after Upscale, at the image's own size, so they stay sharp. How new shapes start out is in `[edit]`. What you pick with the pills lasts until the overlay closes and is never saved:
 
 ```toml
 [edit]
-color = "#ff3b30"     # "#RRGGBB" or "#RRGGBBAA"
+color = "accent"      # the accent colour, or "#RRGGBB" / "#RRGGBBAA"
 width = 4             # pixels, at the screen's size
 round = false         # rounded corners for arrows and boxes, round ends for lines
 radius = 10           # corner radius of a rounded box, in pixels
 arrowHead = "filled"  # or "open" (two lines)
 box = "outline"       # or "fill", "blur"
 blur = 8              # how strong a blur box is, in pixels
+textSize = 20         # text size in pixels
+textBackground = false  # start text with Fill on
+font = "Atkinson Hyperlegible Next"  # any installed font (fontconfig name), drawn in bold
+showBar = true        # keep the bottom bar up while editing (it still steps aside when the area covers it)
 palette = ["#ff3b30", "#ffcc00", "#34c759", "#007aff", "#ffffff", "#000000"]
 ```
+
+The bottom bar, its pills and action toggles hide while the area you drag (or are editing) covers them, and come back once it doesn't. With `showBar = false` they stay hidden the whole time you edit.
 
 With `freeze = false` there is no still of the screen to blur, so a blur box shows as a frosted box until the capture.
 

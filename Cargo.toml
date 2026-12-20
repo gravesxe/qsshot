@@ -28,6 +28,7 @@ name = "hqf-sync-theme"
 path = "scripts/sync_theme.rs"
 
 [dependencies]
+ab_glyph = "0.2"
 base64 = "0.22"
 libc = "0.2.191"
 regex = "1"

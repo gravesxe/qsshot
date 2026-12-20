@@ -71,7 +71,16 @@ Scope {
     // The shape being drawn (shown on every monitor the area covers)
     property var editCurrent: null
     property string editTool: "arrow"
-    onEditToolChanged: editSelected = -1
+    onEditToolChanged: {
+        commitTyping();
+        editSelected = -1;
+    }
+    // Text being typed (Text tool): {index (-1 = new), x, y (box top-left,
+    // area coordinates), text, c (colour), bc (background colour or "")}.
+    // EditLayer shows a text field for it and measures it into
+    // editTypingOp, the op it becomes; commitTyping stores that.
+    property var editTyping: null
+    property var editTypingOp: null
     // How new shapes look: [edit] in config.toml, changed by the pills under
     // the editor's toolbar for the rest of this run (chosenEditStyle holds
     // what was picked; never saved). colour is "#rrggbbaa".
@@ -82,7 +91,8 @@ Scope {
         "arrowOpen": chosenEditStyle.arrowOpen ?? theme.editArrowHead === "open",
         "lineRound": chosenEditStyle.lineRound ?? theme.editRound,
         "boxRound": chosenEditStyle.boxRound ?? theme.editRound,
-        "boxStyle": chosenEditStyle.boxStyle ?? theme.editBox
+        "boxStyle": chosenEditStyle.boxStyle ?? theme.editBox,
+        "textFill": chosenEditStyle.textFill ?? theme.editTextBackground
     })
     // The colour panel under the editor's toolbar is open
     property bool editColourOpen: false
@@ -898,6 +908,8 @@ Scope {
     // Leave the editor; the shapes go. keepBox: a drag outside starts a new
     // box itself, so the old one must not be cleared under it.
     function leaveEdit(keepBox) {
+        root.editTyping = null;
+        root.editTypingOp = null;
         root.editing = false;
         root.editColourOpen = false;
         root.editOps = [];
@@ -914,6 +926,7 @@ Scope {
         const a = root.editArea;
         if (!a)
             return ;
+        commitTyping();
         root.editCurrent = null;
         root.editing = false;
         root.editColourOpen = false;
@@ -980,6 +993,18 @@ Scope {
         const st = Object.assign({}, root.chosenEditStyle);
         st[key] = value;
         root.chosenEditStyle = st;
+        // The text being typed takes it (stored when typing ends)
+        if (root.editTyping) {
+            const t = Object.assign({}, root.editTyping);
+            if (key === "colour")
+                t.c = value;
+            if (key === "colour" && t.bc || key === "textFill" && value)
+                t.bc = textBackground(t.c);
+            if (key === "textFill" && !value)
+                t.bc = "";
+            root.editTyping = t;
+            return ;
+        }
         const i = root.editSelected;
         if (root.editTool !== "select" || i < 0 || i >= root.editOps.length)
             return ;
@@ -996,8 +1021,12 @@ Scope {
             op.r = value ? theme.editRadius : 0;
         else if (op.t === "rect" && key === "boxStyle")
             Object.assign(op, editBoxFields(value));
+        else if (op.t === "text" && key === "textFill")
+            Object.assign(op, value ? { "bc": textBackground(op.c), "r": theme.editRadius } : { "bc": undefined, "r": undefined });
         else
             return ;
+        if (key === "colour" && op.t === "text" && op.bc)
+            op.bc = textBackground(op.c);
         if (newStep)
             pushEditHistory();
         setEditOp(i, op);
@@ -1031,7 +1060,55 @@ Scope {
 
     // What hqf-edit reads: the area's size and its shapes
     function editJson() {
-        return JSON.stringify({ w: root.editArea.w, h: root.editArea.h, ops: root.editOps });
+        return JSON.stringify({ w: root.editArea.w, h: root.editArea.h, font: theme.editFont, ops: root.editOps });
+    }
+
+    // A text's background box: dark behind light text, light behind dark
+    function textBackground(hex) {
+        const n = (i) => parseInt(hex.substr(i, 2), 16) / 255;
+        const lum = 0.2126 * n(1) + 0.7152 * n(3) + 0.0722 * n(5);
+        return lum > 0.5 ? "#000000a0" : "#ffffffc8";
+    }
+
+    // Start typing: a new text with its box at (x, y), or text `index` again
+    function startTyping(index, x, y) {
+        commitTyping();
+        const op = index >= 0 ? root.editOps[index] : null;
+        if (op && op.t === "text") {
+            root.editTyping = { "index": index, "x": op.x, "y": op.y, "text": op.text, "c": op.c, "bc": op.bc || "" };
+        } else {
+            const st = root.editStyle;
+            root.editTyping = { "index": -1, "x": x, "y": y, "text": "", "c": st.colour, "bc": st.textFill ? textBackground(st.colour) : "" };
+        }
+        root.editTypingOp = null;
+        root.editSelected = -1;
+    }
+
+    function typedText(text) {
+        if (root.editTyping)
+            root.editTyping = Object.assign({}, root.editTyping, { "text": text });
+    }
+
+    // Done typing: keep the text (one undo step), or drop it when empty
+    function commitTyping() {
+        const t = root.editTyping, op = root.editTypingOp;
+        root.editTyping = null;
+        root.editTypingOp = null;
+        if (!t)
+            return ;
+        const empty = !op || op.text.trim() === "";
+        if (t.index < 0) {
+            if (!empty)
+                addEditOp(op);
+        } else if (t.index < root.editOps.length) {
+            if (empty) {
+                pushEditHistory();
+                root.editOps = root.editOps.filter((_, k) => k !== t.index);
+            } else if (JSON.stringify(op) !== JSON.stringify(root.editOps[t.index])) {
+                pushEditHistory();
+                setEditOp(t.index, op);
+            }
+        }
     }
 
     function runCapture(cmd) {
@@ -2050,6 +2127,29 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 
             required property var modelData
             property bool isFocused: modelData.name === root.activeScreenName
+            // The bottom bar, its pills and action toggles step aside while
+            // the picked area (being dragged, or held by the editor) covers
+            // them; [edit] showBar = false hides them the whole time editing
+            readonly property bool barHidden: {
+                if (root.editing && !root.theme.editShowBar)
+                    return true;
+                if (!(regionSelection.selecting || root.editing))
+                    return false;
+                const sel = regionSelection;
+                if (sel.targetWidth <= 0 || sel.targetHeight <= 0)
+                    return false;
+                const ax = sel.targetX - modelData.x, ay = sel.targetY - modelData.y;
+                const half = segmentedControl.targetMenuWidth / 2;
+                const leftN = (root.editActive ? 1 : 0) + (root.lensActive ? 1 : 0);
+                const rightN = (root.tempActive ? 1 : 0) + (root.shareActive ? 1 : 0) + (root.uploadActive ? 1 : 0) + (root.ocrActive ? 1 : 0) + (root.translateActive ? 1 : 0);
+                const cx = width / 2;
+                const left = Math.min(cx - half - (leftN ? 15 + 54 * leftN : 0), cx - pillRow.width / 2);
+                const right = Math.max(cx + half + (rightN ? 15 + 54 * rightN : 0), cx + pillRow.width / 2);
+                const top = pillRow.y;
+                const bottom = segmentedControl.y + segmentedControl.height;
+                const m = 8;
+                return ax < right + m && ax + sel.targetWidth > left - m && ay < bottom + m && ay + sel.targetHeight > top - m;
+            }
             property var themeRef: root.theme
             property var hyprMonitor: {
                 const monitors = Hyprland.monitors;
@@ -2114,6 +2214,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                         root.cancelEngines();
                     else if (root.ratioPicking)
                         root.ratioPicking = false;
+                    else if (root.editing && root.editTyping)
+                        root.commitTyping();
                     else if (root.editing && root.editColourOpen)
                         root.editColourOpen = false;
                     else if (root.editing && root.editSelected >= 0)
@@ -2241,6 +2343,12 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
             }
 
             Shortcut {
+                sequence: "t"
+                enabled: root.editing && !root.picking
+                onActivated: root.editTool = "text"
+            }
+
+            Shortcut {
                 sequences: ["Delete", "Backspace"]
                 enabled: root.editing && !root.picking && root.editSelected >= 0
                 onActivated: root.deleteSelectedOp()
@@ -2261,7 +2369,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
             // Not while the colour panel is open: Enter there sets the hex code
             Shortcut {
                 sequences: ["Return", "Enter"]
-                enabled: root.editing && !root.picking && !root.editColourOpen
+                enabled: root.editing && !root.picking && !root.editColourOpen && !root.editTyping
                 onActivated: root.finishEdit()
             }
 
@@ -2333,7 +2441,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 
             Shortcut {
                 sequence: "t"
-                enabled: !root.capturing && !root.picking
+                // While editing, t picks the Text tool
+                enabled: !root.capturing && !root.picking && !root.editing
                 onActivated: root.tempActive = !root.tempActive
             }
 
@@ -2480,6 +2589,9 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 // Keep the toolbar clear of the bar and the pill row
                 bottomReserve: segmentedControl.visible ? segmentedControl.anchors.bottomMargin + segmentedControl.height + 56 : 0
                 labelSpace: regionSelector.labelSpace
+                typing: root.editTyping
+                textSize: overlay.themeRef.editTextSize
+                textFont: overlay.themeRef.editFont
                 style: root.editStyle
                 strokeWidth: overlay.themeRef.editWidth
                 radius: overlay.themeRef.editRadius
@@ -2505,6 +2617,10 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 onDone: root.finishEdit()
                 onStyleEdited: (key, value, newStep) => root.setEditStyle(key, value, newStep)
                 onColourToggled: (open) => root.editColourOpen = open
+                onTypeAt: (index, x, y) => root.startTyping(index, x, y)
+                onTypedText: (text) => root.typedText(text)
+                onTypedOp: (op) => root.editTypingOp = op
+                onTypingDone: root.commitTyping()
             }
 
             ControlBar {
@@ -2513,7 +2629,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 z: 2
                 id: segmentedControl
 
-                visible: overlay.isFocused && overlay.isReady && !root.capturing && !root.picking
+                visible: overlay.isFocused && overlay.isReady && !root.capturing && !root.picking && !overlay.barHidden
                 modes: root.modes
                 actions: root.actions
                 mode: root.mode
@@ -2596,7 +2712,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 tipKey: "E"
                 tipText: root.inlineEdit ? "The picked area stays up to draw arrows and boxes on. Enter captures it. Click to turn off." : "Each capture opens in " + (overlay.themeRef.annotationTool === "gradia" ? "gradia" : "satty") + " first. Copy or save there to keep it. Click to turn off."
 
-                visible: overlay.isFocused && !root.capturing && !root.picking
+                visible: overlay.isFocused && !root.capturing && !root.picking && !overlay.barHidden
                 active: root.editActive
                 icon: "" // "󰏫"
                 imageSource: Qt.resolvedUrl("assets/icons/edit.svg")
@@ -2622,7 +2738,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 tipKey: "L"
                 tipText: "Opens " + root.searchEngines.map((id) => root.engineById(id).name).join(", ") + " in your browser with the capture on the clipboard; press Ctrl+V in each. shift + L picks the engines. Click to turn off."
 
-                visible: overlay.isFocused && !root.capturing && !root.picking
+                visible: overlay.isFocused && !root.capturing && !root.picking && !overlay.barHidden
                 active: root.lensActive
                 icon: ""
                 imageSource: Qt.resolvedUrl("assets/icons/lens.svg")
@@ -2648,7 +2764,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 tipKey: "T"
                 tipText: "Copy only: nothing is kept in ~/Pictures. Click to turn off."
 
-                visible: overlay.isFocused && !root.capturing && !root.picking
+                visible: overlay.isFocused && !root.capturing && !root.picking && !overlay.barHidden
                 active: root.tempActive
                 icon: "" // "󰏫"
                 imageSource: Qt.resolvedUrl("assets/icons/temp.svg")
@@ -2674,7 +2790,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 tipKey: "K"
                 tipText: "Sends each capture to your phone with KDE Connect." + (root.connectivityStatus === 2 ? " No reachable device right now." : "") + " Click to turn off."
 
-                visible: overlay.isFocused && !root.capturing && !root.picking
+                visible: overlay.isFocused && !root.capturing && !root.picking && !overlay.barHidden
                 active: root.shareActive
                 icon: ""
                 imageSource: root.connectivityStatus === 2 ? Qt.resolvedUrl("assets/icons/share-error.svg") : Qt.resolvedUrl("assets/icons/share.svg")
@@ -2709,7 +2825,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 tipKey: "U"
                 tipText: "Uploads each capture to " + (overlay.themeRef.uploadUrl ? overlay.themeRef.uploadUrl.replace(/^https?:\/\/([^\/]+).*$/, "$1") : "Litterbox") + " and copies the link. Anyone with the link can see it. Click to turn off."
 
-                visible: overlay.isFocused && !root.capturing && !root.picking
+                visible: overlay.isFocused && !root.capturing && !root.picking && !overlay.barHidden
                 active: root.uploadActive
                 icon: ""
                 imageSource: Qt.resolvedUrl("assets/icons/upload.svg")
@@ -2735,7 +2851,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 tipKey: "O"
                 tipText: "Copies the text in the capture to the clipboard (" + (overlay.themeRef.ocrModel || "deepseek-ocr:3b") + "). Click to turn off."
 
-                visible: overlay.isFocused && !root.capturing && !root.picking
+                visible: overlay.isFocused && !root.capturing && !root.picking && !overlay.barHidden
                 active: root.ocrActive
                 icon: ""
                 imageSource: Qt.resolvedUrl("assets/icons/ocr.svg")
@@ -2760,7 +2876,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 tipKey: "Y"
                 tipText: "Opens the OCR text in " + root.translateSites[root.translateSite] + " (to " + root.translateLanguage + "). Click to turn off."
 
-                visible: overlay.isFocused && !root.capturing && !root.picking
+                visible: overlay.isFocused && !root.capturing && !root.picking && !overlay.barHidden
                 active: root.translateActive
                 icon: ""
                 imageSource: Qt.resolvedUrl("assets/icons/translate.svg")
@@ -2778,8 +2894,9 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
             Row {
                 // Below the bar and the action toggles: their hover tips
                 // open upwards over this row and must stay readable
+                id: pillRow
                 z: 1
-                visible: overlay.isFocused && overlay.isReady && !root.capturing && !root.picking
+                visible: overlay.isFocused && overlay.isReady && !root.capturing && !root.picking && !overlay.barHidden
                 spacing: 10
                 anchors.horizontalCenter: segmentedControl.horizontalCenter
                 anchors.bottom: segmentedControl.top

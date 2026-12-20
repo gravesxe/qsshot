@@ -60,6 +60,20 @@ Item {
     // Space above the area taken by the size label (RegionSelector), which
     // the toolbar must not cover when it goes above the area
     property real labelSpace: 0
+    // Text being typed (shell.qml editTyping) or null, and the text settings
+    property var typing: null
+    property real textSize: 20
+    property string textFont: "Atkinson Hyperlegible Next"
+    // The typed text as an op, measured like the preview draws it
+    readonly property var typingOp: typing ? textOp(typing, measurer.contentWidth, measurer.contentHeight, measurer.baselineOffset, Math.max(1, measurer.lineCount)) : null
+    onTypingOpChanged: {
+        if (typingOp && typingHere)
+            typedOp(typingOp);
+    }
+    // This monitor shows the text field (it holds the text's top-left)
+    readonly property bool typingHere: typing !== null && area !== null && ax + typing.x >= 0 && ax + typing.x < width && ay + typing.y >= 0 && ay + typing.y < height
+    readonly property real textPadX: Math.round(textSize * 0.5)
+    readonly property real textPadY: Math.round(textSize * 0.25)
     readonly property var selectedOp: selected >= 0 && selected < ops.length ? ops[selected] : null
 
     signal picked(int index)
@@ -73,6 +87,11 @@ Item {
     // A style pill or the colour panel changed `key` (see shell.qml setEditStyle)
     signal styleEdited(string key, var value, bool newStep)
     signal colourToggled(bool open)
+    // Text tool: type at (x, y) (box top-left), or text `index` again (-1 = new)
+    signal typeAt(int index, real x, real y)
+    signal typedText(string text)
+    signal typedOp(var op)
+    signal typingDone()
     signal undo()
     signal redo()
     signal done()
@@ -87,15 +106,17 @@ Item {
 
     // Which shape the option pills are for: the tool's, or with Select the
     // picked shape's ("" = none)
-    readonly property string optsType: tool === "select" ? (selectedOp ? selectedOp.t : "") : (["arrow", "line", "rect", "brush"].indexOf(tool) !== -1 ? tool : "")
+    readonly property string optsType: typing ? "text" : tool === "select" ? (selectedOp ? selectedOp.t : "") : (["arrow", "line", "rect", "brush", "text"].indexOf(tool) !== -1 ? tool : "")
     // The options the pills show: the picked shape's, else the tool's
     readonly property var shownStyle: {
+        if (typing)
+            return Object.assign({}, style, { "colour": typing.c, "textFill": typing.bc !== "" });
         const op = tool === "select" ? selectedOp : null;
         if (!op)
             return style;
-        return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline" };
+        return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline", "textFill": !!op.bc };
     }
-    readonly property bool colourShown: optsType === "arrow" || optsType === "line" || optsType === "brush" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
+    readonly property bool colourShown: optsType === "arrow" || optsType === "line" || optsType === "brush" || optsType === "text" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
     onColourShownChanged: {
         if (!colourShown && colourOpen)
             colourToggled(false);
@@ -125,6 +146,48 @@ Item {
         if (st.arrowOpen)
             op.o = true;
         return op;
+    }
+
+    // "#rrggbb[aa]" to a colour
+    function qcol(h) {
+        if (!h || h.length < 7)
+            return "transparent";
+        const n = (i) => parseInt(h.substr(i, 2), 16) / 255;
+        return Qt.rgba(n(1), n(3), n(5), h.length > 7 ? n(7) : 1);
+    }
+
+    // A text op for hqf-edit: the box around the text (padding included),
+    // the first baseline and the line spacing, as Qt laid it out
+    function textOp(t, cw, ch, bl, lines) {
+        const op = {
+            "t": "text",
+            "x": t.x,
+            "y": t.y,
+            "w": Math.ceil(cw) + 2 * textPadX,
+            "h": Math.ceil(ch) + 2 * textPadY,
+            "text": t.text,
+            "c": t.c,
+            "size": textSize,
+            "bl": bl,
+            "lh": ch / lines,
+            "px": textPadX,
+            "py": textPadY
+        };
+        if (t.bc) {
+            op.bc = t.bc;
+            op.r = editor.radius;
+        }
+        return op;
+    }
+
+    // Topmost text whose box holds (x, y), -1 if none
+    function hitText(x, y) {
+        for (let i = editor.ops.length - 1; i >= 0; i--) {
+            const op = editor.ops[i];
+            if (op.t === "text" && x >= op.x && x <= op.x + op.w && y >= op.y && y <= op.y + op.h)
+                return i;
+        }
+        return -1;
     }
 
     // An arrow or a line: two ends, no box around it
@@ -166,7 +229,10 @@ Item {
         for (let i = editor.ops.length - 1; i >= 0; i--) {
             const op = editor.ops[i];
             const tol = 7 + op.s / 2;
-            if (editor.isSegment(op)) {
+            if (op.t === "text") {
+                if (x >= op.x - 4 && x <= op.x + op.w + 4 && y >= op.y - 4 && y <= op.y + op.h + 4)
+                    return i;
+            } else if (editor.isSegment(op)) {
                 if (distToSegment(x, y, op.x1, op.y1, op.x2, op.y2) <= tol)
                     return i;
             } else if (op.t === "brush") {
@@ -191,7 +257,7 @@ Item {
 
     // Resize handles: an arrow's two ends, a box's corners and edge middles
     function handles(op) {
-        if (!op)
+        if (!op || op.t === "text")
             return [];
         if (editor.isSegment(op))
             return [{ id: "p1", x: op.x1, y: op.y1 }, { id: "p2", x: op.x2, y: op.y2 }];
@@ -361,6 +427,8 @@ Item {
         readonly property bool isArrow: op !== null && op.t === "arrow"
         readonly property bool isBrush: op !== null && op.t === "brush"
         readonly property bool isLine: op !== null && op.t === "line"
+        readonly property bool isText: op !== null && op.t === "text"
+        property string fontFamily: "sans-serif"
         readonly property string strokePath: isBrush ? shape.brushPath(op.p) : ""
         readonly property bool isRect: op !== null && op.t === "rect"
         readonly property bool isOpen: isArrow && !!op.o
@@ -369,7 +437,7 @@ Item {
         readonly property bool rounded: op !== null && !!op.r
         readonly property var geo: isArrow ? shape.arrowGeometry(op.x1, op.y1, op.x2, op.y2, op.s) : null
         readonly property color col: op ? shape.qcolor(op.c) : "transparent"
-        readonly property real sw: op ? op.s : 0
+        readonly property real sw: op && op.s !== undefined ? op.s : 0
         // A box's edges, whatever way it was dragged
         readonly property var box: isRect ? ({
             "l": Math.min(op.x, op.x + op.w),
@@ -377,6 +445,7 @@ Item {
             "r": Math.max(op.x, op.x + op.w),
             "b": Math.max(op.y, op.y + op.h)
         }) : null
+        readonly property string textBoxPath: isText && op.bc ? shape.roundedPath([Qt.point(op.x, op.y), Qt.point(op.x + op.w, op.y), Qt.point(op.x + op.w, op.y + op.h), Qt.point(op.x, op.y + op.h)], Math.min(op.r || 0, op.w / 2, op.h / 2)) : ""
         readonly property string boxPath: box && !isBlur ? shape.roundedPath([Qt.point(box.l, box.t), Qt.point(box.r, box.t), Qt.point(box.r, box.b), Qt.point(box.l, box.b)], op.r || 0) : ""
         readonly property string headPath: geo && !isOpen ? shape.roundedPath(geo.head, rounded ? geo.cut : 0) : ""
 
@@ -425,6 +494,18 @@ Item {
 
             }
 
+            // Text background box
+            ShapePath {
+                strokeColor: "transparent"
+                strokeWidth: 0
+                fillColor: shape.textBoxPath ? shape.qcolor(shape.op.bc) : "transparent"
+
+                PathSvg {
+                    path: shape.textBoxPath
+                }
+
+            }
+
             // Line: round or flat ends
             ShapePath {
                 strokeColor: shape.isLine ? shape.col : "transparent"
@@ -465,6 +546,19 @@ Item {
 
             }
 
+        }
+
+        // Text, laid out by Qt the way EditLayer measured it (textOp)
+        Text {
+            visible: shape.isText
+            x: shape.isText ? shape.op.x + shape.op.px : 0
+            y: shape.isText ? shape.op.y + shape.op.py : 0
+            text: shape.isText ? shape.op.text : ""
+            textFormat: Text.PlainText
+            color: shape.col
+            font.family: shape.fontFamily
+            font.pixelSize: shape.isText ? shape.op.size : 12
+            font.weight: Font.Bold
         }
 
         // Blur box: the frozen screen under it, blurred (hqf-edit blurs the
@@ -553,7 +647,11 @@ Item {
 
             delegate: Annotation {
                 required property var modelData
+                required property int index
 
+                // The text being typed shows as its text field instead
+                visible: !(editor.typing && editor.typing.index === index)
+                fontFamily: editor.textFont
                 op: modelData
                 backdrop: editor.backdrop
                 originX: editor.ax
@@ -658,6 +756,8 @@ Item {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: {
             const ins = inside(mouseX, mouseY);
+            if (editor.tool === "text")
+                return ins ? Qt.IBeamCursor : Qt.ArrowCursor;
             if (editor.tool !== "select")
                 return ins ? Qt.CrossCursor : Qt.ArrowCursor;
             if (action === "move")
@@ -676,6 +776,20 @@ Item {
             if (editor.colourOpen) {
                 // A press outside the colour panel closes it, nothing else
                 editor.colourToggled(false);
+                return ;
+            }
+            const inText = editor.tool === "text" && mouse.button === Qt.LeftButton && inside(mouse.x, mouse.y);
+            if (editor.typing && !inText) {
+                // A press anywhere else ends the typing, nothing else
+                editor.typingDone();
+                return ;
+            }
+            if (inText) {
+                // Text: edit the text under the press, or start a new one
+                // there (its first line centred on the press)
+                const tx = mouse.x - editor.ax, ty = mouse.y - editor.ay;
+                const i = editor.hitText(tx, ty);
+                editor.typeAt(i, tx - editor.textPadX, ty - editor.textPadY - fm.height / 2);
                 return ;
             }
             if (mouse.button === Qt.RightButton) {
@@ -763,6 +877,88 @@ Item {
         }
     }
 
+    FontMetrics {
+        id: fm
+
+        font.family: editor.textFont
+        font.pixelSize: editor.textSize
+        font.weight: Font.Bold
+    }
+
+    // Measures the typed text exactly as the preview's Text lays it out
+    Text {
+        id: measurer
+
+        visible: false
+        text: editor.typing && editor.typing.text ? editor.typing.text : " "
+        textFormat: Text.PlainText
+        font: fm.font
+    }
+
+    // The text field while typing: a pill around it (or its background box)
+    Item {
+        id: typer
+
+        readonly property var op: editor.typingOp
+
+        visible: editor.typingHere && op !== null
+        x: op ? editor.ax + op.x : 0
+        y: op ? editor.ay + op.y : 0
+        width: op ? op.w : 0
+        height: op ? op.h : 0
+        onVisibleChanged: {
+            // A hidden item keeps keyboard focus in Qt
+            if (!visible)
+                typeEdit.focus = false;
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: editor.typing && editor.typing.bc ? Math.min(editor.radius, height / 2) + 3 : height / 2
+            color: editor.typing && editor.typing.bc ? editor.qcol(editor.typing.bc) : Qt.rgba(0, 0, 0, 0.25)
+            border.color: editor.theme ? editor.theme.accent : "white"
+            border.width: 1.5
+        }
+
+        TextEdit {
+            id: typeEdit
+
+            // Typing started on a new text: load it and take the keyboard
+            property string key: editor.typing ? editor.typing.index + ":" + editor.typing.x + ":" + editor.typing.y : ""
+
+            x: editor.textPadX
+            y: editor.textPadY
+            textFormat: TextEdit.PlainText
+            color: editor.typing ? editor.qcol(editor.typing.c) : "white"
+            selectionColor: editor.theme ? editor.theme.accent : "#3070ff"
+            font: fm.font
+            selectByMouse: true
+            onKeyChanged: {
+                if (!key || !editor.typingHere)
+                    return ;
+                text = editor.typing.text;
+                cursorPosition = text.length;
+                forceActiveFocus();
+            }
+            onTextChanged: {
+                if (activeFocus && editor.typing && text !== editor.typing.text)
+                    editor.typedText(text);
+            }
+            Keys.onPressed: (event) => {
+                if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)
+                    return ;
+                // Enter ends the text, Shift+Enter starts a new line
+                if (event.modifiers & Qt.ShiftModifier)
+                    insert(cursorPosition, "\n");
+                else
+                    editor.typingDone();
+                event.accepted = true;
+            }
+        }
+
+    }
+
     // Toolbar: under the area, else above it, else inside its bottom edge
     Rectangle {
         id: bar
@@ -844,6 +1040,16 @@ Item {
                 tip: "Draw freehand inside the area."
                 selected: editor.tool === "brush"
                 onClicked: editor.toolPicked("brush")
+            }
+
+            ToolButton {
+                theme: editor.theme
+                label: "Text"
+                icon: "edit-text"
+                key: "T"
+                tip: "Click inside the area to type, or click a text to change it. Enter ends it, Shift+Enter starts a new line."
+                selected: editor.tool === "text"
+                onClicked: editor.toolPicked("text")
             }
 
             ToolButton {
@@ -933,6 +1139,15 @@ Item {
                 tip: "Draw the head as two lines instead of a filled triangle."
                 selected: editor.shownStyle.arrowOpen
                 onClicked: editor.styleEdited("arrowOpen", !selected, true)
+            }
+
+            OptionPill {
+                theme: editor.theme
+                visible: editor.optsType === "text"
+                label: "Fill"
+                tip: "Put a translucent box behind the text."
+                selected: editor.shownStyle.textFill
+                onClicked: editor.styleEdited("textFill", !selected, true)
             }
 
             OptionPill {

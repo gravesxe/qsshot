@@ -65,7 +65,11 @@ Scope {
     // "builtin" (draw on the overlay), "satty" or "gradia"
     readonly property string annotationTool: _get("annotationTool", "builtin")
     // [edit] section: the built-in editor's shapes
-    readonly property color editColor: _get("editColor", "#ff3b30")
+    // "accent" (the default) or empty = the theme's accent colour
+    readonly property color editColor: {
+        const v = source.editColor;
+        return v === undefined || v === null || v === "" || String(v).toLowerCase() === "accent" ? accent : _get("editColor", accent);
+    }
     readonly property real editWidth: Math.max(1, Number(_get("editWidth", 4)) || 4)
     // Rounded corners for new arrows and boxes; arrowHead "filled" or "open";
     // box "outline", "fill" or "blur" (the pills under the toolbar change them)
@@ -75,8 +79,18 @@ Scope {
     // Corner radius of a rounded box and blur strength, in pixels
     readonly property real editRadius: Math.max(0, Number(_get("editRadius", 10)) || 0)
     readonly property real editBlur: Math.max(1, Number(_get("editBlur", 8)) || 8)
+    // Text tool: size in pixels, background box on, font (fontconfig name)
+    readonly property real editTextSize: Math.max(6, Number(_get("editTextSize", 20)) || 20)
+    readonly property bool editTextBackground: String(_get("editTextBackground", false)) === "true"
+    readonly property bool editShowBar: String(_get("editShowBar", true)) !== "false"
+    readonly property string editFont: String(_get("editFont", "Atkinson Hyperlegible Next")) || "Atkinson Hyperlegible Next"
     // Colours offered in the colour panel ("#RRGGBB" or "#RRGGBBAA" strings)
-    readonly property var editPalette: Array.isArray(source.editPalette) && source.editPalette.length > 0 ? source.editPalette.map(String) : ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#007aff", "#af52de", "#ff2d55", "#ffffff", "#8e8e93", "#000000"]
+    // The accent colour always comes first (and isn't listed twice)
+    readonly property var editPalette: {
+        const list = Array.isArray(source.editPalette) && source.editPalette.length > 0 ? source.editPalette.map(String) : ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#007aff", "#af52de", "#ff2d55", "#ffffff", "#8e8e93", "#000000"];
+        const acc = "#" + [accent.r, accent.g, accent.b].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+        return [acc].concat(list.filter((c) => c.toLowerCase().substr(0, 7) !== acc || (c.length > 7 && c.toLowerCase().substr(7) !== "ff")));
+    }
     // [ocr] section; see config.toml. Empty = hqf-ocr default.
     readonly property string ocrProvider: source.ocrProvider || ""
     readonly property string ocrEndpoint: source.ocrEndpoint || ""

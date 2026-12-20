@@ -17,6 +17,14 @@
 //!             "b": blur strength in pixels}
 //!            {"t": "line", "x1", "y1", "x2", "y2", "c", "s", "r": round ends (bool)}
 //!             flat ends unless r
+//!            {"t": "text", "x", "y", "w", "h", "text", "c", "size", "bl", "lh",
+//!             "px", "py", "bc", "r"}
+//!             text (lines split by \n) in the bold face of the document's
+//!             "font" family (fontconfig name), `size`
+//!             px per em (default family: Atkinson Hyperlegible Next). x, y, w, h is its box as the overlay measured it;
+//!             the first line's baseline is bl below the box's top + py,
+//!             lines are lh apart and start px in from the left. "bc": a
+//!             background box colour (left out = none), r its corner radius
 //!            {"t": "brush", "p": [x0, y0, x1, y1, ...], "c", "s"}
 //!             a freehand stroke through the points (smoothed, see brush_path)
 //!            coordinates relative to the area's top-left corner; r, o, f
@@ -30,12 +38,16 @@
 //! The shapes must look like the overlay's preview (components/EditLayer.qml):
 //! keep `arrow_geometry` in step with `arrowGeometry` there.
 
+use ab_glyph::{Font, FontVec, PxScale, ScaleFont, VariableFont, point};
 use serde_json::Value;
 use std::process::ExitCode;
 use tiny_skia::{
     Color, FillRule, IntRect, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap,
     PixmapPaint, Stroke, Transform,
 };
+
+/// Same default as [edit] font in config.toml
+const DEFAULT_FONT: &str = "Atkinson Hyperlegible Next";
 
 const USAGE: &str = "usage: hqf-edit IMAGE.png JSON  (JSON or - for stdin)";
 
@@ -52,12 +64,32 @@ enum Op {
     Rect { x: f32, y: f32, w: f32, h: f32, color: Color, width: f32, radius: f32, style: BoxStyle, blur: f32 },
     Line { x1: f32, y1: f32, x2: f32, y2: f32, color: Color, width: f32, round: bool },
     Brush { pts: Vec<Pt>, color: Color, width: f32 },
+    Text(TextOp),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct TextOp {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    text: String,
+    color: Color,
+    size: f32,
+    baseline: f32,
+    line_height: f32,
+    pad_x: f32,
+    pad_y: f32,
+    background: Option<Color>,
+    radius: f32,
 }
 
 #[derive(Debug)]
 struct Doc {
     w: f32,
     h: f32,
+    // fontconfig family for text (DEFAULT_FONT when left out)
+    font: String,
     ops: Vec<Op>,
 }
 
@@ -111,7 +143,8 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
             .and_then(Value::as_str)
             .and_then(parse_color)
             .ok_or("missing or bad colour \"c\"")?;
-        let width = num(op, "s")?.max(0.5);
+        // Text has no line width
+        let width = if op.get("t").and_then(Value::as_str) == Some("text") { 1.0 } else { num(op, "s")?.max(0.5) };
         ops.push(match op.get("t").and_then(Value::as_str) {
             Some("arrow") => Op::Arrow {
                 x1: num(op, "x1")?,
@@ -148,6 +181,24 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
                 width,
                 round: opt_bool(op, "r"),
             },
+            Some("text") => Op::Text(TextOp {
+                x: num(op, "x")?,
+                y: num(op, "y")?,
+                w: num(op, "w")?,
+                h: num(op, "h")?,
+                text: op.get("text").and_then(Value::as_str).ok_or("missing text")?.to_string(),
+                color,
+                size: num(op, "size")?.max(1.0),
+                baseline: num(op, "bl")?,
+                line_height: num(op, "lh")?,
+                pad_x: opt_num(op, "px")?,
+                pad_y: opt_num(op, "py")?,
+                background: match op.get("bc") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some(v.as_str().and_then(parse_color).ok_or("bad colour \"bc\"")?),
+                },
+                radius: opt_num(op, "r")?.max(0.0),
+            }),
             Some("brush") => {
                 let nums = op
                     .get("p")
@@ -165,7 +216,8 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
             other => return Err(format!("unknown shape {other:?}")),
         });
     }
-    Ok(Doc { w, h, ops })
+    let font = v.get("font").and_then(Value::as_str).filter(|f| !f.is_empty()).unwrap_or(DEFAULT_FONT).to_string();
+    Ok(Doc { w, h, font, ops })
 }
 
 /// Arrow parts: the shaft (start, end) and the head triangle (tip, left,
@@ -291,6 +343,70 @@ fn paint(color: Color) -> Paint<'static> {
     p
 }
 
+/// The bold face fontconfig picks for `family`, as Qt does for the
+/// overlay's preview.
+fn find_font(family: &str) -> Result<FontVec, String> {
+    let out = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}\n%{index}", &format!("{family}:weight=bold")])
+        .output()
+        .map_err(|e| format!("cannot run fc-match: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut lines = text.lines();
+    let file = lines.next().filter(|f| !f.is_empty()).ok_or_else(|| format!("no font for {family:?}"))?;
+    // fontconfig puts a variable font's named instance in the high bits
+    let index: u32 = lines.next().and_then(|i| i.trim().parse().ok()).unwrap_or(0);
+    let data = std::fs::read(file).map_err(|e| format!("cannot read {file}: {e}"))?;
+    let mut font = FontVec::try_from_vec_and_index(data, index & 0xffff).map_err(|e| format!("bad font {file}: {e}"))?;
+    // A variable font: its bold, like Qt asks for (no-op on static fonts)
+    font.set_variation(b"wght", 700.0);
+    Ok(font)
+}
+
+/// Draw one text op (already scaled to the image). `size` is pixels per
+/// em, like Qt's pixelSize.
+fn draw_text(pixmap: &mut Pixmap, font: &FontVec, op: &TextOp) {
+    let t = Transform::identity();
+    if let Some(bg) = op.background {
+        let corners = [(op.x, op.y), (op.x + op.w, op.y), (op.x + op.w, op.y + op.h), (op.x, op.y + op.h)];
+        let cut = op.radius.min(op.w / 2.0).min(op.h / 2.0);
+        if let Some(path) = rounded_polygon(&corners, cut) {
+            pixmap.fill_path(&path, &paint(bg), FillRule::Winding, t, None);
+        }
+    }
+    let em = font.units_per_em().unwrap_or(1000.0);
+    let scale = PxScale::from(op.size * font.height_unscaled() / em);
+    let scaled = font.as_scaled(scale);
+    let (pw, ph) = (pixmap.width() as usize, pixmap.height() as usize);
+    let Some(mut mask) = Mask::new(pw as u32, ph as u32) else { return };
+    let data = mask.data_mut();
+    for (i, line) in op.text.split('\n').enumerate() {
+        let baseline = op.y + op.pad_y + op.baseline + i as f32 * op.line_height;
+        let mut caret = op.x + op.pad_x;
+        let mut prev = None;
+        for c in line.chars() {
+            let id = font.glyph_id(c);
+            if let Some(p) = prev {
+                caret += scaled.kern(p, id);
+            }
+            let glyph = id.with_scale_and_position(scale, point(caret, baseline));
+            caret += scaled.h_advance(id);
+            prev = Some(id);
+            let Some(outlined) = font.outline_glyph(glyph) else { continue };
+            let b = outlined.px_bounds();
+            outlined.draw(|gx, gy, cov| {
+                let (x, y) = (b.min.x as i64 + gx as i64, b.min.y as i64 + gy as i64);
+                if x >= 0 && y >= 0 && (x as usize) < pw && (y as usize) < ph {
+                    let k = y as usize * pw + x as usize;
+                    data[k] = data[k].max((cov.clamp(0.0, 1.0) * 255.0).round() as u8);
+                }
+            });
+        }
+    }
+    if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, pw as f32, ph as f32) {
+        pixmap.fill_rect(rect, &paint(op.color), t, Some(&mask));
+    }
+}
+
 fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
     let sx = pixmap.width() as f32 / doc.w;
     let sy = pixmap.height() as f32 / doc.h;
@@ -298,6 +414,7 @@ fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
     let sw = (sx + sy) / 2.0;
     let t = Transform::identity();
     // Blur boxes blur the screenshot as captured, not the shapes
+    let font = if doc.ops.iter().any(|op| matches!(op, Op::Text(_))) { Some(find_font(&doc.font)?) } else { None };
     let original = doc
         .ops
         .iter()
@@ -348,6 +465,24 @@ fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
                 let stroke = Stroke { width: width * sw, line_cap: cap, ..Stroke::default() };
                 if let Some(path) = pb.finish() {
                     pixmap.stroke_path(&path, &paint(color), &stroke, t, None);
+                }
+            }
+            Op::Text(ref op) => {
+                if let Some(font) = &font {
+                    let scaled = TextOp {
+                        x: op.x * sx,
+                        y: op.y * sy,
+                        w: op.w * sx,
+                        h: op.h * sy,
+                        size: op.size * sw,
+                        baseline: op.baseline * sy,
+                        line_height: op.line_height * sy,
+                        pad_x: op.pad_x * sx,
+                        pad_y: op.pad_y * sy,
+                        radius: op.radius * sw,
+                        ..op.clone()
+                    };
+                    draw_text(pixmap, font, &scaled);
                 }
             }
             Op::Brush { ref pts, color, width } => {
@@ -599,6 +734,26 @@ mod tests {
         assert_eq!(rgb(&sharp, 177, 50), RED);
         assert_eq!(rgb(&round, 178, 50), WHITE); // the tip is rounded off
         assert_eq!(rgb(&round, 165, 50), RED); // the head is still there
+    }
+
+    #[test]
+    fn text_and_background() {
+        // Needs a real font (fc-match); the Nix build sandbox has none
+        if let Err(e) = find_font(DEFAULT_FONT) {
+            eprintln!("skipped: {e}");
+            return;
+        }
+        let doc = r##"{"w":200,"h":60,"ops":[{"t":"text","x":10,"y":10,"w":120,"h":36,"text":"Hi\nHo","c":"#ff0000","size":14,"bl":13,"lh":16,"px":6,"py":3,"bc":"#000000ff","r":6}]}"##;
+        let p = drawn(200, 60, doc);
+        assert_eq!(rgb(&p, 5, 5), WHITE); // outside the box
+        assert_eq!(rgb(&p, 125, 40), (0, 0, 0)); // background, away from the text
+        assert_eq!(rgb(&p, 10, 10), WHITE); // rounded corner
+        // Some red on each line: first baseline at y 26, second at 42
+        let red_in = |y0: u32, y1: u32| (16..60).any(|x| (y0..y1).any(|y| { let (r, g, _) = rgb(&p, x, y); r > 200 && g < 80 }));
+        assert!(red_in(16, 27));
+        assert!(red_in(32, 43));
+        assert!(!red_in(46, 60));
+        assert!(parse_doc(r##"{"w":1,"h":1,"ops":[{"t":"text","x":0,"y":0,"w":1,"h":1,"c":"#fff000","size":3,"bl":2,"lh":3}]}"##).is_err());
     }
 
     #[test]

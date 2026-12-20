@@ -34,6 +34,8 @@
           libjpeg_turbo
           # Upscale (upscayl-bin with the Real-ESRGAN models)
           upscayl-ncnn
+          # fc-match: hqf-edit finds the font for text the way Qt does
+          fontconfig
         ];
 
       # hqf-ocr, hqf-copy, hqf-upload, hqf-edit and hqf-sync-theme (Cargo.toml, scripts/*.rs)
@@ -169,7 +171,8 @@
             install -Dm755 bin/qsshot $out/bin/qsshot
             wrapProgram $out/bin/qsshot \
               --prefix PATH : ${pkgs.lib.makeBinPath (runtimeDeps pkgs ++ [ (tools pkgs) ])} \
-              --set HQF_DIR $out/share/qsshot
+              --set HQF_DIR $out/share/qsshot \
+              --prefix XDG_DATA_DIRS : ${pkgs.atkinson-hyperlegible-next}/share
 
             # hqf-sync-theme for the Noctalia hook, hqf-ocr for testing models
             ln -s ${tools pkgs}/bin/hqf-ocr ${tools pkgs}/bin/hqf-sync-theme $out/bin/
