@@ -22,8 +22,8 @@ animations = true
 freeze = true
 # Show the mouse cursor in screenshots (true/false). true: the cursor as it
 # was when qsshot opened (real shape and spot). false: no cursor. Either way
-# the cursor blinks off briefly when qsshot opens and when you capture. The
-# Cursor pill (or P) switches it for one screenshot, --cursor for one run.
+# the cursor blinks off briefly when qsshot opens. The Cursor pill (or P)
+# switches it for one screenshot, --cursor for one run.
 cursor = false
 # Tool to use for the "edit" screenshot action (e.g., "satty" or "gradia")
 # Edit + Temp together always uses satty (see README)

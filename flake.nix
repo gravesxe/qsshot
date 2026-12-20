@@ -27,6 +27,8 @@
           # Google Lens: open the browser
           xdg-utils
           util-linux
+          # cmp (cursor hiding compares grabs)
+          diffutils
           # Lossless shrinking (optional; ImageMagick alone works too)
           oxipng
           libjpeg_turbo

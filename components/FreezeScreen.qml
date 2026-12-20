@@ -36,12 +36,18 @@ PanelWindow {
     property var targetScreen: Quickshell.screens[0]
     // false: no still, the live screen shows through the dim overlay
     property bool freeze: true
-    // Still files from shell.qml (grabbed before the overlay appeared): with
-    // the real cursor and without. showCursor picks which one shows. Both
-    // stay loaded so switching is instant.
+    // Still files from shell.qml (grabbed before the overlay appeared): the
+    // monitor with the real cursor (stillWith) and without (stillClean), and
+    // a small box with the cursor (stillPatch, at patchRect in window
+    // coordinates). The clean one shows, with the patch on top (showPatch)
+    // or replaced by stillWith (showWith). All stay loaded so switching is
+    // instant.
     property string stillWith: ""
     property string stillClean: ""
-    property bool showCursor: false
+    property string stillPatch: ""
+    property rect patchRect: Qt.rect(0, 0, 0, 0)
+    property bool showWith: false
+    property bool showPatch: false
     // The still grab failed: freeze with a ScreencopyView instead (Hyprland
     // bakes the cursor into it, so Hide can't remove that one)
     property bool useScreencopy: false
@@ -50,7 +56,7 @@ PanelWindow {
     property bool extraReady: true
     // Ready once there is something to show: the still's first frame, or as
     // soon as extraReady when not freezing
-    property bool isReady: extraReady && (!freeze || (useScreencopy ? screencopy.hasContent : stillWithImage.status === Image.Ready && stillCleanImage.status === Image.Ready))
+    property bool isReady: extraReady && (!freeze || (useScreencopy ? screencopy.hasContent : stillWithImage.status === Image.Ready && stillCleanImage.status === Image.Ready && (!stillPatch || stillPatchImage.status === Image.Ready)))
     property alias contentItem: root.contentItem
 
     screen: targetScreen
@@ -79,7 +85,7 @@ PanelWindow {
         id: stillWithImage
 
         source: root.freeze && root.stillWith ? "file://" + root.stillWith : ""
-        visible: root.freeze && root.showCursor
+        visible: root.freeze && !root.useScreencopy && root.showWith
         asynchronous: true
         cache: false
         anchors.fill: parent
@@ -90,10 +96,24 @@ PanelWindow {
         id: stillCleanImage
 
         source: root.freeze && root.stillClean ? "file://" + root.stillClean : ""
-        visible: root.freeze && !root.showCursor
+        visible: root.freeze && !root.useScreencopy && !root.showWith
         asynchronous: true
         cache: false
         anchors.fill: parent
+        z: -1
+    }
+
+    Image {
+        id: stillPatchImage
+
+        source: root.freeze && root.stillPatch ? "file://" + root.stillPatch : ""
+        visible: root.freeze && !root.useScreencopy && root.showPatch && !!root.stillPatch
+        asynchronous: true
+        cache: false
+        x: root.patchRect.x
+        y: root.patchRect.y
+        width: root.patchRect.width
+        height: root.patchRect.height
         z: -1
     }
 

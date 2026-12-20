@@ -273,11 +273,19 @@ Scope {
     property bool overlaysVisible: true
     // Stills for freeze, grabbed with grim before the overlay appears
     // (stillCmd): c-<output>.ppm has the cursor as it really was (shape and
-    // spot), n-<output>.ppm has none. The overlay shows one of them
-    // (showCursor), so what you see is what is captured. Until they exist
-    // the overlays stay unmapped. stillDir "" after stillsDone = the grab
-    // failed: the overlays fall back to a ScreencopyView.
+    // spot), n-<output>.ppm has none, patch.ppm is the box around the
+    // cursor from the c- moment. The overlay shows n-; Show adds the patch
+    // if the content under the box is still (patchRect set), so Show and
+    // Hide differ only in the cursor. Over moving content (video) a box from
+    // an older frame would show as a square, so Show uses c- instead. The
+    // shot is cut from the same files: what you see is what is captured.
+    // Until they exist the overlays stay unmapped. stillDir "" after
+    // stillsDone = the grab failed: the overlays fall back to a
+    // ScreencopyView.
     property string stillDir: ""
+    // [x, y, width, height] of patch.ppm in layout coordinates, or null
+    // (no box, or moving content: Show then uses the c- stills)
+    property var patchRect: null
     property bool stillsDone: false
     // The grab can take ~2 s over moving content: the watchdog (no still
     // shown in time = quit) only starts once it is done
@@ -686,15 +694,16 @@ Scope {
         }
         const s = [root.ocrFn + root.translateFn + root.lensFn + root.uploadFn + root.cursorFns + root.pipelineFns + root.scratchDirCmd, `hqf_focus=${focus}; hqf_pics=${shellEscape(dir)}; hqf_lens_hold=${root.lensActive && (root.copyText || root.copyPath || root.copyLink) ? 1 : ""}; hqf_ocr_copy=${root.copyText ? 1 : ""}; hqf_expiry=${shellEscape(root.uploadExpiry)}`,
             `hqf_fmt=${shellEscape(root.saveFormat)}; hqf_ext=${shellEscape(formatExt(root.saveFormat))}; hqf_quality=${Math.max(0, Math.min(100, Math.round(theme.saveQuality || 0)))}; hqf_strip=${root.stripMetadata ? 1 : ""}; hqf_opt=${theme.saveOptimise ? 1 : ""}; hqf_mime=${shellEscape(formatMime(root.saveFormat))}; hqf_copy_bin=${shellEscape(root.copyLocalBin)}`];
-        // With freeze the overlay's still holds the cursor (or not), so the
-        // live cursor (the + of the overlay) never belongs in the shot
-        const hideCursor = theme.freeze || !root.showCursor;
-        if (hideCursor)
-            s.push("hqf_cursor_hide settle");
+        // With freeze the shot is cut from the stills the overlay shows (the
+        // patch only when the cursor is shown). If grim has to capture the
+        // screen instead, the live cursor (the + of the overlay) is hidden
+        // with freeze, and without it whenever the cursor is hidden.
+        const useStills = theme.freeze && root.stillDir !== "";
+        const withPatch = useStills && root.showCursor && root.patchRect;
+        s.push(`hqf_still=${useStills ? shellEscape(root.stillDir) : ""}; hqf_still_pre=${root.showCursor && !root.patchRect ? "c" : "n"}; hqf_mons=${shellEscape(root.monitorTable())}; hqf_patch=${withPatch ? shellEscape(root.patchRect.join(" ")) : ""}; hqf_cap_hide=${theme.freeze || !root.showCursor ? 1 : ""}`);
         for (let i = 0; i < images.length; i++)
             s.push(`hqf_capture ${i} ${images[i].grim}`);
-        if (hideCursor)
-            s.push("hqf_cursor_show");
+        s.push("hqf_cursor_show");
         // Tells the overlay it may hide now (screenshotProcess stdout)
         s.push("echo hqf:captured");
         s.push(`[ "$hqf_ncap" -gt 0 ] || exit 1`);
@@ -1040,64 +1049,87 @@ hqf_translate() {
 # Hyprland (0.57, NVIDIA) draws the cursor into every capture, grim -c or
 # not (not caused by the dynamic-cursors plugin: same with it off), so the
 # cursor is made invisible around captures that must not show it: the clean
-# still at start, and the capture itself. cursor:invisible is global:
-# hqf_cursor_show (also in the EXIT trap) puts it back. Lua configs refuse
-# "keyword", so "eval" is the fallback. Nothing happens if the cursor is
-# already invisible.
-# The cursor leaves captures only 0.1-0.6 s later (slower with the
-# dynamic-cursors plugin), so hqf_cursor_hide grabs a small square around
-# it first, then grabs again (~55 ms a try) until a grab differs from that
-# one and matches the previous grab (cursor gone, picture settled). Moving
-# content never settles: then any grab without the first one's pixels counts
-# after 20 tries (~1.1 s), and it gives up after 30 (~1.6 s). If the square
-# can't be grabbed it waits 0.8 s. "hqf_cursor_hide settle" first waits
-# (up to 8 tries) for the square to stop changing, so a fading-in overlay
-# isn't taken for the cursor leaving.
+# still at start, and a live capture that can't be cut from the stills.
+# cursor:invisible is global: hqf_cursor_show (also in the EXIT traps) puts
+# it back. Lua configs refuse "keyword", so "eval" is the fallback. Nothing
+# happens if the cursor is already invisible.
 # Quickshell kills its children outright on exit (no EXIT trap), so a hide
 # also starts a detached guard: if the marker file is still there after 4 s
 # (longer than any hide), it turns the cursor back on itself.
+# The cursor leaves captures 20-500 ms after the switch (~175 ms typical;
+# slower with dynamic-cursors or a moving mouse), and nothing tells when.
+# So hqf_cursor_hide watches a 64x64 square around the cursor (cur0 = with
+# it). Still mouse: done once the 7x7 pixels at the hotspot changed and the
+# square stopped changing (needing the hotspot keeps a blinking caret
+# elsewhere in the square from counting). Moving mouse or moving picture:
+# pixels can't tell, so it waits 1.1 s from the switch; 1.6 s at most.
+# "hqf_cursor_hide settle" first waits (up to 8 tries) for the square to
+# stop changing, so a fading-in overlay isn't taken for the cursor leaving.
 hqf_cursor_hid=
 hqf_cursor_set() {
     [ "$(hyprctl keyword cursor:invisible "$1" 2>/dev/null)" = ok ] && return 0
     [ "$(hyprctl eval "hl.config({cursor={invisible=$1}})" 2>/dev/null)" = ok ]
 }
+# hqf_ms: milliseconds in $hqf_t (whole seconds if date has no %N)
+hqf_ms() { hqf_t=$(date +%s%3N 2>/dev/null); case $hqf_t in ''|*[!0-9]*) hqf_t=$(( $(date +%s) * 1000 )) ;; esac; }
+# hqf_hot FILE: the 7x7 pixels at the hotspot of a 64x64 PPM square
+hqf_hot() {
+    hqf_r=0; hqf_y0=$((hqf_hy > 0 ? hqf_hy - 1 : 0)); hqf_x0=$((hqf_hx > 0 ? hqf_hx - 1 : 0))
+    while [ "$hqf_r" -lt 7 ]; do
+        od -An -v -tx1 -j $((13 + ((hqf_y0 + hqf_r) * 64 + hqf_x0) * 3)) -N 21 "$1" 2>/dev/null
+        hqf_r=$((hqf_r + 1))
+    done
+}
+hqf_sq() { timeout 2 grim -t ppm -g "$hqf_cg" "$hqf_dir/$1.ppm" 2>/dev/null; }
 hqf_cursor_hide() {
     hqf_settle=$1
     case $(hyprctl getoption cursor:invisible -j 2>/dev/null) in *'"bool": false'*) ;; *) return 0 ;; esac
-    hqf_cg=
-    set -- $(hyprctl cursorpos 2>/dev/null | tr -d ,)
-    [ $# -eq 2 ] && hqf_cg="$(($1 > 32 ? $1 - 32 : 0)),$(($2 > 32 ? $2 - 32 : 0)) 64x64"
-    [ -n "$hqf_cg" ] && timeout 2 grim -l 0 -g "$hqf_cg" "$hqf_dir/cur0.png" 2>/dev/null || hqf_cg=
+    hqf_cg=; hqf_moved=
+    hqf_cp=$(hyprctl cursorpos 2>/dev/null)
+    set -- $(printf '%s' "$hqf_cp" | tr -d ,)
+    if [ $# -eq 2 ]; then
+        hqf_gx=$(($1 > 32 ? $1 - 32 : 0)); hqf_gy=$(($2 > 32 ? $2 - 32 : 0))
+        hqf_hx=$(($1 - hqf_gx)); hqf_hy=$(($2 - hqf_gy))
+        [ "$hqf_hx" -le 56 ] && [ "$hqf_hy" -le 56 ] && hqf_cg="$hqf_gx,$hqf_gy 64x64"
+    fi
+    [ -n "$hqf_cg" ] && hqf_sq cur0 || hqf_cg=
     if [ -n "$hqf_cg" ] && [ "$hqf_settle" = settle ]; then
         hqf_n=0
         while [ "$hqf_n" -lt 8 ]; do
             hqf_n=$((hqf_n + 1))
             sleep 0.03
-            timeout 2 grim -l 0 -g "$hqf_cg" "$hqf_dir/cur1.png" 2>/dev/null || break
-            cmp -s "$hqf_dir/cur0.png" "$hqf_dir/cur1.png" && break
-            mv -f "$hqf_dir/cur1.png" "$hqf_dir/cur0.png"
+            hqf_sq cur1 || break
+            cmp -s "$hqf_dir/cur0.ppm" "$hqf_dir/cur1.ppm" && break
+            mv -f "$hqf_dir/cur1.ppm" "$hqf_dir/cur0.ppm"
         done
-        rm -f "$hqf_dir/cur1.png"
+        rm -f "$hqf_dir/cur1.ppm"
     fi
     hqf_cursor_mark=$(mktemp "\${XDG_RUNTIME_DIR:-/tmp}/qsshot-cursor.XXXXXX") || hqf_cursor_mark=
     hqf_cursor_set true || { rm -f "$hqf_cursor_mark"; return 0; }
+    hqf_ms; hqf_t0=$hqf_t
     hqf_cursor_hid=1
     [ -z "$hqf_cursor_mark" ] || setsid -f sh -c 'sleep 4; [ -e "$1" ] || exit 0; rm -f "$1"
         [ "$(hyprctl keyword cursor:invisible false 2>/dev/null)" = ok ] || hyprctl eval "hl.config({cursor={invisible=false}})"' \
         sh "$hqf_cursor_mark" </dev/null >/dev/null 2>&1
-    if [ -z "$hqf_cg" ]; then sleep 0.8; return 0; fi
-    hqf_n=0
-    while [ "$hqf_n" -lt 30 ]; do
-        hqf_n=$((hqf_n + 1))
-        timeout 2 grim -l 0 -g "$hqf_cg" "$hqf_dir/cur2.png" 2>/dev/null || { sleep 0.8; break; }
-        if ! cmp -s "$hqf_dir/cur0.png" "$hqf_dir/cur2.png"; then
-            cmp -s "$hqf_dir/cur1.png" "$hqf_dir/cur2.png" && break
-            [ "$hqf_n" -ge 20 ] && break
+    if [ -z "$hqf_cg" ]; then sleep 1.1; return 0; fi
+    hqf_hot0=$(hqf_hot "$hqf_dir/cur0.ppm")
+    while :; do
+        hqf_ms; hqf_el=$((hqf_t - hqf_t0))
+        [ "$hqf_el" -ge 1600 ] && break
+        [ "$(hyprctl cursorpos 2>/dev/null)" = "$hqf_cp" ] || hqf_moved=1
+        if [ -n "$hqf_moved" ]; then
+            [ "$hqf_el" -ge 1100 ] && break
+            sleep 0.05; continue
         fi
-        mv -f "$hqf_dir/cur2.png" "$hqf_dir/cur1.png"
+        hqf_sq cur2 || { sleep 1.1; break; }
+        if [ "$(hqf_hot "$hqf_dir/cur2.ppm")" != "$hqf_hot0" ]; then
+            cmp -s "$hqf_dir/cur1.ppm" "$hqf_dir/cur2.ppm" && break
+            [ "$hqf_el" -ge 1100 ] && break
+        fi
+        mv -f "$hqf_dir/cur2.ppm" "$hqf_dir/cur1.ppm"
         sleep 0.04
     done
-    rm -f "$hqf_dir/cur0.png" "$hqf_dir/cur1.png" "$hqf_dir/cur2.png"
+    rm -f "$hqf_dir/cur0.ppm" "$hqf_dir/cur1.ppm" "$hqf_dir/cur2.ppm"
 }
 hqf_cursor_show() {
     [ -n "$hqf_cursor_hid" ] || return 0
@@ -1124,7 +1156,62 @@ hqf_path() {
 }
 hqf_capture() {
     hqf_i=$1; shift
+    # With freeze the stills are what the overlay shows: cut the shot from
+    # them (no live cursor, no hide, no wait). Else, or if that fails: grim,
+    # with the live cursor hidden when it doesn't belong ($hqf_cap_hide)
+    if [ -n "$hqf_still" ] && hqf_still_cap "$hqf_dir/$hqf_i.png" "$@"; then hqf_ncap=$((hqf_ncap + 1)); return 0; fi
+    [ -z "$hqf_cap_hide" ] || hqf_cursor_hide settle
     if timeout 5 grim -l 1 "$@" "$hqf_dir/$hqf_i.png"; then hqf_ncap=$((hqf_ncap + 1)); else rm -f "$hqf_dir/$hqf_i.png"; return 1; fi
+}
+# hqf_still_cap OUT (-g "X,Y WxH" | -o NAME): the area from the stills
+# ($hqf_still/$hqf_still_pre-NAME.ppm: n = clean, c = with the cursor;
+# monitors in $hqf_mons: "NAME X Y W H" lines), plus the cursor patch
+# ($hqf_patch "X Y W H", only on n) when the cursor is shown. Only for
+# scale 1 monitors (still pixels = layout pixels); else it returns 1 and
+# grim captures the overlay as before. Area outside every monitor stays
+# transparent.
+hqf_still_cap() {
+    hqf_o=$1; shift
+    case $1 in
+        -o) hqf_r=$(printf '%s\n' "$hqf_mons" | while read -r n x y w h; do [ "$n" = "$2" ] && echo "$x $y $w $h"; done) ;;
+        -g) hqf_r=$(printf '%s' "$2" | tr ',x' '  ') ;;
+        *) return 1 ;;
+    esac
+    set -- $hqf_r
+    [ $# -eq 4 ] || return 1
+    hqf_rx=$1; hqf_ry=$2; hqf_rw=$3; hqf_rh=$4
+    [ "$hqf_rw" -gt 0 ] && [ "$hqf_rh" -gt 0 ] || return 1
+    hqf_find_im || return 1
+    set -- -size "\${hqf_rw}x\${hqf_rh}" xc:none
+    hqf_cov=0
+    while read -r n x y w h; do
+        [ -n "$n" ] || continue
+        hqf_x1=$((hqf_rx > x ? hqf_rx : x)); hqf_y1=$((hqf_ry > y ? hqf_ry : y))
+        hqf_x2=$((hqf_rx + hqf_rw < x + w ? hqf_rx + hqf_rw : x + w)); hqf_y2=$((hqf_ry + hqf_rh < y + h ? hqf_ry + hqf_rh : y + h))
+        [ "$hqf_x1" -lt "$hqf_x2" ] && [ "$hqf_y1" -lt "$hqf_y2" ] || continue
+        hqf_f="$hqf_still/$hqf_still_pre-$n.ppm"
+        { read -r hqf_m; read -r hqf_d; } 2>/dev/null < "$hqf_f" || return 1
+        [ "$hqf_d" = "$w $h" ] || return 1
+        set -- "$@" "(" "$hqf_f" -crop "$((hqf_x2 - hqf_x1))x$((hqf_y2 - hqf_y1))+$((hqf_x1 - x))+$((hqf_y1 - y))" +repage ")" \
+            -geometry "+$((hqf_x1 - hqf_rx))+$((hqf_y1 - hqf_ry))" -composite
+        hqf_cov=$((hqf_cov + (hqf_x2 - hqf_x1) * (hqf_y2 - hqf_y1)))
+    done <<EOF
+$hqf_mons
+EOF
+    [ "$hqf_cov" -gt 0 ] || return 1
+    if [ -n "$hqf_patch" ]; then
+        read -r hqf_px hqf_py hqf_pw hqf_ph <<EOF
+$hqf_patch
+EOF
+        hqf_px=$((hqf_px - hqf_rx)); hqf_py=$((hqf_py - hqf_ry))
+        # Only if the patch touches the area
+        if [ "$hqf_px" -lt "$hqf_rw" ] && [ "$hqf_py" -lt "$hqf_rh" ] && [ $((hqf_px + hqf_pw)) -gt 0 ] && [ $((hqf_py + hqf_ph)) -gt 0 ]; then
+            [ "$hqf_px" -lt 0 ] || hqf_px="+$hqf_px"; [ "$hqf_py" -lt 0 ] || hqf_py="+$hqf_py"
+            set -- "$@" "$hqf_still/patch.ppm" -geometry "$hqf_px$hqf_py" -composite
+        fi
+    fi
+    [ "$hqf_cov" -eq $((hqf_rw * hqf_rh)) ] && set -- "$@" -alpha off
+    timeout 30 "$hqf_im" "$@" -define png:compression-level=1 "PNG:$hqf_o" 2>/dev/null && [ -s "$hqf_o" ]
 }
 # hqf_png_size FILE: set hqf_iw and hqf_ih from the PNG header (IHDR).
 hqf_png_size() {
@@ -1514,13 +1601,21 @@ hqf_linger() { if [ -n "$hqf_shared_tmp" ]; then sleep 3; fi; }
             return;
         }
         const outs = Quickshell.screens.map((sc) => shellEscape(sc.name)).join(" ");
-        stillProcess.command = ["sh", "-c", root.cursorFns + root.stillCmd(outs)];
+        stillProcess.command = ["sh", "-c", root.cursorFns + `hqf_mons=${shellEscape(monitorTable())}\n` + root.stillCmd(outs)];
         stillProcess.running = true;
     }
 
-    // Grabs every output with the cursor, hides the cursor, grabs them again
-    // without it, puts the cursor back, prints the dir. A detached cleaner
-    // deletes the stills once quickshell ($PPID) is gone.
+    // "NAME X Y W H" per monitor, in layout coordinates, for the shell
+    function monitorTable() {
+        return Quickshell.screens.map((sc) => `${sc.name} ${sc.x} ${sc.y} ${sc.width} ${sc.height}`).join("\n");
+    }
+
+    // Grabs every output and a box around the cursor (112x112, inside its
+    // monitor), hides the cursor, grabs the outputs again, puts the cursor
+    // back, prints "DIR [X Y W H]": the box only if the content under it
+    // stood still (two grabs of it 60 ms apart, after the clean ones, are
+    // the same). A detached cleaner deletes the stills once quickshell
+    // ($PPID) is gone.
     function stillCmd(outs) {
         return `
 r=\${XDG_RUNTIME_DIR:-/tmp}
@@ -1529,15 +1624,34 @@ find "$r" -maxdepth 1 -name 'qsshot-still.*' -user "$(id -u)" -mmin +10 -exec rm
 d=$(mktemp -d "$r/qsshot-still.XXXXXX") || exit 1
 hqf_dir=$d; hqf_keep=
 trap 'hqf_cursor_show; [ -n "$hqf_keep" ] || rm -rf "$d"' EXIT; trap 'exit 130' HUP INT TERM
+box=
+set -- $(hyprctl cursorpos 2>/dev/null | tr -d ,)
+if [ $# -eq 2 ]; then
+    cx=$1; cy=$2
+    while read -r n x y w h; do
+        [ -n "$n" ] && [ "$cx" -ge "$x" ] && [ "$cx" -lt $((x + w)) ] && [ "$cy" -ge "$y" ] && [ "$cy" -lt $((y + h)) ] || continue
+        x1=$((cx - 40 > x ? cx - 40 : x)); y1=$((cy - 40 > y ? cy - 40 : y))
+        x2=$((cx + 72 < x + w ? cx + 72 : x + w)); y2=$((cy + 72 < y + h ? cy + 72 : y + h))
+        box="$x1,$y1 $((x2 - x1))x$((y2 - y1))"
+    done <<EOF
+$hqf_mons
+EOF
+fi
 hqf_grab() { p=; for o in ${outs}; do timeout 5 grim -t ppm -o "$o" "$d/$1-$o.ppm" & p="$p $!"; done; wait $p; }
-hqf_grab c
+bp=; [ -z "$box" ] || { timeout 2 grim -t ppm -g "$box" "$d/patch.ppm" & bp=$!; }
+hqf_grab c; [ -z "$bp" ] || wait "$bp" || box=
 hqf_cursor_hide
 hqf_grab n
+if [ -n "$box" ]; then
+    timeout 2 grim -t ppm -g "$box" "$d/b1.ppm" && sleep 0.06 && timeout 2 grim -t ppm -g "$box" "$d/b2.ppm" \
+        && cmp -s "$d/b1.ppm" "$d/b2.ppm" || box=
+    rm -f "$d/b1.ppm" "$d/b2.ppm"
+fi
 hqf_cursor_show
 for o in ${outs}; do [ -s "$d/c-$o.ppm" ] && [ -s "$d/n-$o.ppm" ] || exit 1; done
 # Quickshell kills its children on exit, so the cleaner runs detached
 setsid -f sh -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done; rm -rf "$2"' sh "$PPID" "$d" </dev/null >/dev/null 2>&1 && hqf_keep=1
-echo "$d"
+echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 `;
     }
 
@@ -1546,7 +1660,10 @@ echo "$d"
 
         stdout: SplitParser {
             onRead: (line) => {
-                root.stillDir = line.trim();
+                const f = line.trim().split(/\s+/);
+                const box = f.slice(1).map(Number);
+                root.patchRect = box.length === 4 && box.every((v) => isFinite(v)) && box[2] > 0 && box[3] > 0 ? box : null;
+                root.stillDir = f[0];
                 root.stillsDone = true;
             }
         }
@@ -1701,7 +1818,12 @@ echo "$d"
             freeze: root.theme.freeze
             stillWith: root.stillDir ? root.stillDir + "/c-" + modelData.name + ".ppm" : ""
             stillClean: root.stillDir ? root.stillDir + "/n-" + modelData.name + ".ppm" : ""
-            showCursor: root.showCursor
+            // The cursor patch, only on the monitor it belongs to
+            stillPatch: root.stillDir && root.patchRect && root.patchRect[0] >= modelData.x && root.patchRect[0] < modelData.x + modelData.width && root.patchRect[1] >= modelData.y && root.patchRect[1] < modelData.y + modelData.height ? root.stillDir + "/patch.ppm" : ""
+            patchRect: root.patchRect ? Qt.rect(root.patchRect[0] - modelData.x, root.patchRect[1] - modelData.y, root.patchRect[2], root.patchRect[3]) : Qt.rect(0, 0, 0, 0)
+            // Show: the patch if there is one, else the c- still
+            showWith: root.showCursor && !root.patchRect
+            showPatch: root.showCursor && !!root.patchRect
             useScreencopy: root.stillsDone && !root.stillDir
             // Hyprland's monitor data (positions) loads a moment after start
             extraReady: hyprMonitor !== null && hyprMonitor.lastIpcObject !== null && hyprMonitor.lastIpcObject.x !== undefined
