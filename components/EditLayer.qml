@@ -74,6 +74,13 @@ Item {
     property real highlightOpacity: 0.4
     // Shift is held during the drag: a circle stays round
     property bool shiftHeld: false
+    // [region] minSize: how far a drag outside the area must go (both ways)
+    // before it picks a new area; and true while it does (the shapes and
+    // toolbar step aside, the new box shows)
+    property real minSize: 20
+    property bool reselecting: false
+    // A drag outside the area can pick a new one (region mode, not window)
+    property bool canReselect: true
     // Brush: smoothing passes (0 = off), and holding still at the end of a
     // nearly straight stroke turns it into a straight line
     property int smoothPasses: 2
@@ -101,6 +108,10 @@ Item {
     signal drawing(var op)
     signal drawn(var op)
     signal leave(bool keepBox)
+    // A drag outside the area (global x, y): "begin" once it is past
+    // minSize both ways, then "move", "end" (or "cancel"); shell.qml turns it
+    // into a new area. A plain click outside does nothing.
+    signal reselect(string phase, real x, real y)
     signal toolPicked(string tool)
     // A style pill or the colour panel changed `key` (see shell.qml setEditStyle)
     signal styleEdited(string key, var value, bool newStep)
@@ -855,6 +866,7 @@ Item {
 
     // The shapes, cut to the area (hqf-edit cuts them at the image's edge)
     Item {
+        visible: !editor.reselecting
         x: editor.ax
         y: editor.ay
         width: editor.aw
@@ -904,7 +916,7 @@ Item {
 
         x: editor.ax
         y: editor.ay
-        visible: op !== null && editor.tool === "select"
+        visible: op !== null && editor.tool === "select" && !editor.reselecting
 
         // Box (or ring round a marker)
         Rectangle {
@@ -1010,6 +1022,9 @@ Item {
         property bool changed: false
         // Brush: the stroke's points so far, flattened [x, y, ...]
         property var pts: []
+        // Where a press outside the area started (global)
+        property real ogx: 0
+        property real ogy: 0
         // The picked shape's handle under the pointer ("" = none), so it can grow
         readonly property string hoverHandle: editor.tool === "select" && containsMouse && action === "" ? editor.hitHandle(editor.selectedOp, mouseX - editor.ax, mouseY - editor.ay) : ""
         // Brush: snapped to a straight line (held still at the end)
@@ -1072,12 +1087,17 @@ Item {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: {
             const ins = inside(mouseX, mouseY);
+            // Outside the area a drag picks a new one (region mode): the
+            // region selector's crosshair, also while that drag runs
+            const outside = editor.canReselect ? Qt.CrossCursor : Qt.ArrowCursor;
+            if (action === "outside")
+                return outside;
             if (editor.tool === "text")
-                return ins ? Qt.IBeamCursor : Qt.ArrowCursor;
+                return ins ? Qt.IBeamCursor : outside;
             if (editor.tool === "eraser")
-                return ins ? Qt.PointingHandCursor : Qt.ArrowCursor;
+                return ins ? Qt.PointingHandCursor : outside;
             if (editor.tool !== "select")
-                return ins ? Qt.CrossCursor : Qt.ArrowCursor;
+                return ins ? Qt.CrossCursor : outside;
             if (action === "move")
                 return Qt.ClosedHandCursor;
             if (action === "resize")
@@ -1086,7 +1106,9 @@ Item {
             const h = editor.hitHandle(editor.selectedOp, lx, ly);
             if (h)
                 return editor.handleCursor(h);
-            return ins && editor.hitShape(lx, ly) >= 0 ? Qt.OpenHandCursor : Qt.ArrowCursor;
+            if (!ins)
+                return outside;
+            return editor.hitShape(lx, ly) >= 0 ? Qt.OpenHandCursor : Qt.ArrowCursor;
         }
         onPressed: (mouse) => {
             editor.shiftHeld = (mouse.modifiers & Qt.ShiftModifier) !== 0;
@@ -1146,9 +1168,10 @@ Item {
                 return ;
             }
             if (!inside(mouse.x, mouse.y)) {
-                // A new area: the RegionSelector beneath takes this press
-                editor.leave(true);
-                mouse.accepted = false;
+                // Maybe a new area: only once the drag is past minSize
+                action = "outside";
+                ogx = mouse.x + editor.offsetX;
+                ogy = mouse.y + editor.offsetY;
                 return ;
             }
             action = "draw";
@@ -1166,7 +1189,14 @@ Item {
         onPositionChanged: (mouse) => {
             editor.shiftHeld = (mouse.modifiers & Qt.ShiftModifier) !== 0;
             const lx = mouse.x - editor.ax, ly = mouse.y - editor.ay;
-            if (action === "erase") {
+            if (action === "outside") {
+                const gx = mouse.x + editor.offsetX, gy = mouse.y + editor.offsetY;
+                const m = Math.max(5, editor.minSize);
+                if (!editor.reselecting && Math.abs(gx - ogx) >= m && Math.abs(gy - ogy) >= m)
+                    editor.reselect("begin", ogx, ogy);
+                if (editor.reselecting)
+                    editor.reselect("move", gx, gy);
+            } else if (action === "erase") {
                 eraseTo(lx, ly);
             } else if (action === "draw" && editor.tool === "brush" && straight) {
                 editor.drawing(editor.straightOp(pts[0], pts[1], lx, ly));
@@ -1196,6 +1226,11 @@ Item {
             editor.shiftHeld = (mouse.modifiers & Qt.ShiftModifier) !== 0;
             const was = action;
             action = "";
+            if (was === "outside") {
+                if (editor.reselecting)
+                    editor.reselect("end", mouse.x + editor.offsetX, mouse.y + editor.offsetY);
+                return ;
+            }
             if (was !== "draw")
                 return ;
             const ex = mouse.x - editor.ax, ey = mouse.y - editor.ay;
@@ -1221,6 +1256,8 @@ Item {
                 editor.drawn(op);
         }
         onCanceled: {
+            if (action === "outside" && editor.reselecting)
+                editor.reselect("cancel", 0, 0);
             holdTimer.stop();
             straight = false;
             if (action === "draw")
@@ -1317,7 +1354,7 @@ Item {
 
         readonly property real gap: 12
 
-        visible: editor.hasBar
+        visible: editor.hasBar && !editor.reselecting
         width: tools.implicitWidth + 12
         height: 40
         radius: height / 2

@@ -935,6 +935,36 @@ Scope {
         root.editArea = null;
     }
 
+    // A drag outside the edited area (EditLayer): past minSize it draws a
+    // new box; let go and that becomes the new area (this edit is dropped).
+    // Shrunk back too small, or canceled: the edit stays as it was.
+    property bool editReselecting: false
+
+    function editReselect(phase, x, y, selector) {
+        const s = regionSelection, a = root.editArea;
+        if (phase === "begin") {
+            // Window mode picks windows, not boxes: a drag outside does nothing
+            if (root.mode !== "region")
+                return ;
+            root.commitTyping();
+            root.editColourOpen = false;
+            root.editReselecting = true;
+            s.begin(x, y);
+        } else if (phase === "move") {
+            if (root.editReselecting)
+                s.update(x, y);
+        } else {
+            root.editReselecting = false;
+            const m = Math.max(1, theme.regionMinSize);
+            if (phase === "end" && root.mode === "region" && s.targetWidth >= m && s.targetHeight >= m) {
+                root.leaveEdit(true);
+                selector.finishDrag();
+            } else if (a) {
+                s.show(a.x, a.y, a.w, a.h);
+            }
+        }
+    }
+
     function finishEdit() {
         const a = root.editArea;
         if (!a)
@@ -2700,6 +2730,10 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                     root.addEditOp(op);
                 }
                 onLeave: (keepBox) => root.leaveEdit(keepBox)
+                minSize: theme.regionMinSize
+                reselecting: root.editReselecting
+                canReselect: root.mode === "region"
+                onReselect: (phase, x, y) => root.editReselect(phase, x, y, regionSelector)
                 onToolPicked: (t) => root.editTool = t
                 onPicked: (i) => root.editSelected = i
                 onChangeStarted: root.pushEditHistory()

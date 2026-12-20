@@ -91,7 +91,7 @@ With Edit on, the area you pick stays on screen instead of being captured. This 
 - **Colour** opens a panel: the palette (the accent colour first), a colour square, hue and opacity sliders, and a hex code (`#rrggbb` or `#rrggbbaa`; `enter` applies it and closes the panel, `esc` closes it).
 - `ctrl + z` undoes the last change (a new shape, a move, a resize, a delete, a style change), `ctrl + shift + z` (or `ctrl + y`) redoes it.
 - `enter` (or **Done**) captures the area. Every other step then runs as usual.
-- Drag outside the area to pick a new one. The shapes go with the old area.
+- Drag outside the area to pick a new one (region mode). The drag has to go past `[region] minSize` both ways before the new box shows; a click or a small drag outside does nothing, and shrinking the box back below it before letting go keeps the old area. The shapes go with the old area.
 - `esc` first lets go of the picked shape, then drops the area (a right click drops it too). One more `esc` quits.
 - The bar stays up while you draw, so you can still change options (file type, clipboard, Upload, ...). Editor keys win over the overlay's keys while you draw: `a`, `r`, `d`, `l` and `t` pick editor tools, so click the bar for All, Region, Lens or Temp. Picking another mode on the bar (Window, ...) or turning Edit off drops the area. `s` starts again on the whole monitor.
 

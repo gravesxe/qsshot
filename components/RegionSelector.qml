@@ -217,31 +217,39 @@ Item {
                 root.clearSelection();
                 return ;
             }
-            if (s.dragWidth < 5 && s.dragHeight < 5) {
-                // A click without a real drag captures the whole monitor,
-                // unless a drag is required (the capture would be uploaded).
-                // With a ratio: the biggest box of it, centred.
-                if (root.requireDrag) {
-                    root.clearSelection();
-                    return ;
-                }
-                const f = s.fit(root.width, root.height);
-                root.regionSelected(Math.round((root.width - f[0]) / 2), Math.round((root.height - f[1]) / 2), Math.round(f[0]), Math.round(f[1]));
-            } else if (s.targetWidth < Math.max(1, root.minSize) || s.targetHeight < Math.max(1, root.minSize)) {
-                // Too small (a shaky click, or dragged along one edge with a
-                // ratio on): below [region] minSize, so capture nothing
+            root.finishDrag();
+        }
+    }
+
+    // A left-button drag ended: capture what it picked (or nothing). Also
+    // called by the built-in editor, which runs a drag outside its area
+    // itself (shell.qml).
+    function finishDrag() {
+        const s = root.selection;
+        if (s.dragWidth < 5 && s.dragHeight < 5) {
+            // A click without a real drag captures the whole monitor,
+            // unless a drag is required (the capture would be uploaded).
+            // With a ratio: the biggest box of it, centred.
+            if (root.requireDrag) {
                 root.clearSelection();
                 return ;
-            } else {
-                const lx = s.targetX - root.offsetX;
-                const ly = s.targetY - root.offsetY;
-                if (lx >= 0 && ly >= 0 && lx + s.targetWidth <= root.width && ly + s.targetHeight <= root.height)
-                    root.regionSelected(Math.round(lx), Math.round(ly), Math.round(s.targetWidth), Math.round(s.targetHeight));
-                else
-                    root.globalRegionSelected(Math.round(s.targetX), Math.round(s.targetY), Math.round(s.targetWidth), Math.round(s.targetHeight));
             }
-            s.selecting = false;
+            const f = s.fit(root.width, root.height);
+            root.regionSelected(Math.round((root.width - f[0]) / 2), Math.round((root.height - f[1]) / 2), Math.round(f[0]), Math.round(f[1]));
+        } else if (s.targetWidth < Math.max(1, root.minSize) || s.targetHeight < Math.max(1, root.minSize)) {
+            // Too small (a shaky click, or dragged along one edge with a
+            // ratio on): below [region] minSize, so capture nothing
+            root.clearSelection();
+            return ;
+        } else {
+            const lx = s.targetX - root.offsetX;
+            const ly = s.targetY - root.offsetY;
+            if (lx >= 0 && ly >= 0 && lx + s.targetWidth <= root.width && ly + s.targetHeight <= root.height)
+                root.regionSelected(Math.round(lx), Math.round(ly), Math.round(s.targetWidth), Math.round(s.targetHeight));
+            else
+                root.globalRegionSelected(Math.round(s.targetX), Math.round(s.targetY), Math.round(s.targetWidth), Math.round(s.targetHeight));
         }
+        s.selecting = false;
     }
 
     Rectangle {
