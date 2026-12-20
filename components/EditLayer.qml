@@ -1716,7 +1716,7 @@ Item {
         border.width: 1
         x: Math.max(10 + editor.leftReserve, Math.min(editor.width - editor.rightReserve - width - 10, editor.ax + editor.aw / 2 - width / 2))
         // With the option pills under it (they move with the bar)
-        readonly property real groupHeight: height + (opts.visible ? opts.height + 6 : 0)
+        readonly property real groupHeight: height + (opts.visible ? opts.height + 6 : 0) + (tipTray.shown ? tipTray.height + 2 : 0)
 
         y: {
             const below = editor.ay + editor.ah + gap;
@@ -1970,21 +1970,26 @@ Item {
                 onClicked: editor.styleEdited("boxStyle", selected ? "outline" : "blur", true)
             }
 
-            // Eraser: whole shapes (Stroke) or their pixels (Pixels), and
-            // the pixel eraser's tip
-            Repeater {
-                model: editor.optsType !== "eraser" ? [] : [["eraserMode", "stroke", "Stroke", "Sweep over shapes: each one you touch goes."], ["eraserMode", "pixels", "Pixels", "Rub out the pixels of what you drew, like a real eraser. The screenshot stays."]].concat(editor.shownStyle.eraserMode === "pixels" ? [["eraserShape", "circle", "Circle", "A round eraser."], ["eraserShape", "box", "Box", "A square eraser."]] : [])
+            // Eraser: whole shapes (Stroke) or their pixels (Pixels; its
+            // tip is picked in the tray that hangs under it)
+            OptionPill {
+                theme: editor.theme
+                visible: editor.optsType === "eraser"
+                label: "Stroke"
+                tip: "Sweep over shapes: each one you touch goes."
+                selected: editor.shownStyle.eraserMode !== "pixels"
+                onClicked: editor.styleEdited("eraserMode", "stroke", true)
+            }
 
-                delegate: OptionPill {
-                    required property var modelData
+            OptionPill {
+                id: pixelsPill
 
-                    theme: editor.theme
-                    label: modelData[2]
-                    tip: modelData[3]
-                    selected: editor.shownStyle[modelData[0]] === modelData[1]
-                    onClicked: editor.styleEdited(modelData[0], modelData[1], true)
-                }
-
+                theme: editor.theme
+                visible: editor.optsType === "eraser"
+                label: "Pixels"
+                tip: "Rub out the pixels of what you drew, like a real eraser. The screenshot stays."
+                selected: editor.shownStyle.eraserMode === "pixels"
+                onClicked: editor.styleEdited("eraserMode", "pixels", true)
             }
 
             // Last, so the row doesn't shift when it comes and goes
@@ -2007,6 +2012,188 @@ Item {
     // Colour panel: away from the area if it fits (under the option pills
     // when they are under the area, above the toolbar when it is above),
     // else beside the area and toolbar, else wherever it fits on the monitor
+    // The Pixels eraser's tip: a tray hanging from the Pixels pill by a
+    // notch, one tile per tip, each a live preview that grows with Size
+    Item {
+        id: tipTray
+
+        readonly property bool shown: opts.visible && editor.optsType === "eraser" && editor.shownStyle.eraserMode === "pixels"
+        readonly property bool animate: !editor.theme || editor.theme.animations
+        // Where the Pixels pill's middle is, in the editor
+        readonly property real pillCx: opts.x + optRow.x + pixelsPill.x + pixelsPill.width / 2
+
+        visible: opacity > 0
+        opacity: shown ? 1 : 0
+        width: trayBody.width
+        height: trayBody.y + trayBody.height
+        x: Math.max(10, Math.min(editor.width - width - 10, pillCx - width / 2))
+        y: opts.y + opts.height + 2 + (shown ? 0 : -8)
+
+        Behavior on opacity {
+            enabled: tipTray.animate
+
+            NumberAnimation {
+                duration: 140
+                easing.type: Easing.OutCubic
+            }
+
+        }
+
+        Behavior on y {
+            enabled: tipTray.animate
+
+            NumberAnimation {
+                duration: 180
+                easing.type: Easing.OutCubic
+            }
+
+        }
+
+        // Presses on the tray never reach the editor beneath
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onPressed: (mouse) => mouse.accepted = true
+        }
+
+        // The notch, pointing up at the Pixels pill (the body hides its
+        // lower half)
+        Rectangle {
+            width: 12
+            height: 12
+            rotation: 45
+            x: tipTray.pillCx - tipTray.x - width / 2
+            y: 1
+            color: opts.color
+            border.color: opts.border.color
+            border.width: 1
+        }
+
+        Rectangle {
+            id: trayBody
+
+            y: 7
+            width: tiles.implicitWidth + 12
+            height: tiles.implicitHeight + 12
+            radius: 16
+            color: opts.color
+            border.color: opts.border.color
+            border.width: 1
+
+            // Joins the notch to the body: covers the border under it
+            Rectangle {
+                x: tipTray.pillCx - tipTray.x - width / 2
+                y: 0
+                width: 14
+                height: 2
+                color: opts.color
+            }
+
+            Row {
+                id: tiles
+
+                anchors.centerIn: parent
+                spacing: 4
+
+                Repeater {
+                    model: [["circle", "Circle", "A round eraser."], ["box", "Box", "A square eraser."]]
+
+                    delegate: Rectangle {
+                        id: tile
+
+                        required property var modelData
+                        readonly property bool picked: (editor.shownStyle.eraserShape === "box" ? "box" : "circle") === modelData[0]
+                        readonly property color accent: editor.theme ? editor.theme.accent : "#58a6ff"
+                        readonly property color ink: editor.theme ? editor.theme.barText : "white"
+                        // The tip at its size, squeezed into the tile: 2 px
+                        // shows as 5, 200 px as 22
+                        readonly property real glyph: 5 + 17 * Math.sqrt((Math.max(2, Math.min(200, editor.eraserSize)) - 2) / 198)
+
+                        width: 62
+                        height: 50
+                        radius: 12
+                        color: picked ? Qt.rgba(accent.r, accent.g, accent.b, 0.22) : tileMa.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+                        border.color: picked ? accent : "transparent"
+                        border.width: 1
+
+                        Item {
+                            width: 24
+                            height: 24
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 5
+
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: tile.glyph
+                                height: tile.glyph
+                                radius: tile.modelData[0] === "circle" ? width / 2 : Math.min(3, width / 4)
+                                color: tile.picked ? tile.accent : "transparent"
+                                border.color: tile.picked ? tile.accent : tile.ink
+                                border.width: 1.5
+
+                                Behavior on width {
+                                    enabled: tipTray.animate
+
+                                    NumberAnimation {
+                                        duration: 120
+                                    }
+
+                                }
+
+                                Behavior on height {
+                                    enabled: tipTray.animate
+
+                                    NumberAnimation {
+                                        duration: 120
+                                    }
+
+                                }
+
+                            }
+
+                        }
+
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 5
+                            text: tile.modelData[1]
+                            color: tile.picked ? tile.accent : tile.ink
+                            font.pixelSize: 11
+                            font.weight: Font.DemiBold
+                        }
+
+                        MouseArea {
+                            id: tileMa
+
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                tileTip.dismiss();
+                                editor.styleEdited("eraserShape", tile.modelData[0], true);
+                            }
+                        }
+
+                        HoverTip {
+                            id: tileTip
+
+                            theme: editor.theme
+                            title: tile.modelData[1]
+                            description: tile.modelData[2]
+                            hovering: tileMa.containsMouse
+                        }
+
+                    }
+
+                }
+
+            }
+
+        }
+
+    }
+
     ColourPanel {
         id: colourPanel
 
@@ -2039,24 +2226,26 @@ Item {
 
     // Where a w x h panel goes (colour, size)
     function panelSpot(w, h) {
+        // Under the tip tray when it shows
+        const optsBottom = tipTray.shown ? tipTray.y + tipTray.height : opts.y + opts.height;
         const gap = 8, top = 10 + editor.topReserve;
         const bottom = editor.height - editor.bottomReserve - 10;
         const cx = Math.max(10, Math.min(editor.width - w - 10, opts.x + opts.width / 2 - w / 2));
         const groupBelow = bar.y >= editor.ay + editor.ah - 1;
-        const groupAbove = opts.y + opts.height <= editor.ay + 1;
-        if (groupBelow && opts.y + opts.height + 6 + h <= bottom)
-            return Qt.point(cx, opts.y + opts.height + 6);
+        const groupAbove = optsBottom <= editor.ay + 1;
+        if (groupBelow && optsBottom + 6 + h <= bottom)
+            return Qt.point(cx, optsBottom + 6);
         if (groupAbove && bar.y - 6 - h >= top)
             return Qt.point(cx, bar.y - 6 - h);
         // Beside: bottom lined up with the option pills
-        const y = Math.max(top, Math.min(bottom - h, opts.y + opts.height - h));
+        const y = Math.max(top, Math.min(bottom - h, optsBottom - h));
         const right = Math.max(editor.ax + editor.aw, bar.x + bar.width, opts.x + opts.width) + gap;
         if (right + w <= editor.width - 10)
             return Qt.point(right, y);
         const left = Math.min(editor.ax, bar.x, opts.x) - gap - w;
         if (left >= 10)
             return Qt.point(left, y);
-        return Qt.point(cx, Math.max(top, Math.min(bottom - h, opts.y + opts.height + 6)));
+        return Qt.point(cx, Math.max(top, Math.min(bottom - h, optsBottom + 6)));
     }
 
     // Pixel eraser strokes, opaque, as the mask that rubs a shape out.
