@@ -59,6 +59,8 @@ Item {
     // When true, a tiny click (under 5px, no drag) is ignored instead of
     // capturing the whole monitor.
     property bool requireDrag: false
+    // Smallest dragged region in pixels ([region] minSize)
+    property int minSize: 10
 
     // Local coordinates on this monitor (full-monitor fallback, or a drag
     // that stayed inside this monitor).
@@ -207,8 +209,9 @@ Item {
                 }
                 const f = s.fit(root.width, root.height);
                 root.regionSelected(Math.round((root.width - f[0]) / 2), Math.round((root.height - f[1]) / 2), Math.round(f[0]), Math.round(f[1]));
-            } else if (s.targetWidth < 1 || s.targetHeight < 1) {
-                // Dragged along one edge with a ratio on: no box at all
+            } else if (s.targetWidth < Math.max(1, root.minSize) || s.targetHeight < Math.max(1, root.minSize)) {
+                // Too small (a shaky click, or dragged along one edge with a
+                // ratio on): below [region] minSize, so capture nothing
                 root.clearSelection();
                 return ;
             } else {

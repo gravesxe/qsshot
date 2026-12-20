@@ -68,6 +68,8 @@ Every capture goes through the same steps:
 
 With Share, Upload, Lens or OCR on, a plain click in region mode does nothing. A stray click can't send the whole screen.
 
+A dragged region smaller than `[region] minSize` (10 pixels) is dropped too (see [Minimum size](#minimum-size)).
+
 `shift + a` captures all monitors at the same instant, then opens each one in the editor in turn. Clipboard, Lens and OCR use the focused monitor's image. Share and Upload send every monitor's image.
 
 gradia is used only for Edit on its own (or with `shift + a`). It starts detached, so the app can't wait for its result. If Temp, Share, Upload, Lens or OCR is also on, Edit uses satty.
@@ -482,6 +484,16 @@ ratio = "free"
 In region mode a **Ratio** pill shows above the bar. Click it (or press `shift + R`) to pick Free, 1:1, 4:3, 3:2, 16:9, 21:9, 3:4, 2:3, 9:16 or 4:5 for this screenshot. Picking one switches to region mode. `--ratio 9:16` (or `HQF_RATIO=9:16`) sets the starting value for one run. Any `W:H` works in `config.toml` and `--ratio`, such as `1.91:1`.
 
 With a ratio on, the box is the biggest one of that ratio inside what you drag, anchored where you pressed. A click without a drag takes the biggest box of that ratio, centred on the monitor. Whole-number ratios grow in whole steps (16:9 in steps of 16×9 pixels), so the file is exactly that ratio at scale 1 and 2. At a fractional scale it can be off by a pixel.
+
+### Minimum size
+
+```toml
+[region]
+# Smallest dragged region in pixels, width and height. 0 = no limit.
+minSize = 10
+```
+
+A drag smaller than this in either direction captures nothing and clears the selection, so a shaky click can't make a tiny screenshot. A click with almost no movement still takes the whole monitor (or nothing, if Share, Upload, Lens or OCR is on). This is a config setting only: there is no button or flag.
 
 ### File type
 

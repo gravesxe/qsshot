@@ -81,6 +81,8 @@ Scope {
     readonly property bool saveStripMetadata: String(_get("saveStripMetadata", true)) === "true"
     // [region] ratio: "free" or "W:H" (normalised in shell.qml)
     readonly property string regionRatio: String(_get("regionRatio", "free"))
+    // [region] minSize: smallest dragged region in pixels, 0 = no limit
+    readonly property int regionMinSize: Math.max(0, Math.round(Number(_get("regionMinSize", 10))) || 0)
     readonly property bool saveRandomName: String(_get("saveRandomName", false)) === "true"
     // [search] engines: list of engine ids (see searchEngineList in shell.qml),
     // or one string separated by commas. Normalised in shell.qml.

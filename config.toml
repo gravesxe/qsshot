@@ -213,6 +213,10 @@ optimise = true
 # pixels (at scale 1 and 2; a fractional scale can be off by a pixel).
 # The Ratio button (or shift + R) in the overlay changes it for that one screenshot.
 ratio = "free"
+# Smallest region you can drag, in pixels (both width and height). A smaller
+# drag captures nothing, so a shaky click can't make a tiny screenshot. A click
+# without a drag still takes the whole monitor. 0 turns the limit off.
+minSize = 10
 
 [upscale]
 # Make small screenshots bigger and sharper with Upscayl's AI upscaler
