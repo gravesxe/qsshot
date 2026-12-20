@@ -18,6 +18,7 @@ Rectangle {
     property string title: "Type"
     property string label: ""
     property string tipKey: "F"
+    property string tipSide: "above"
     property string tipDescription: "The file type for this screenshot, saved and copied. Click to change it. The default comes from config.toml."
 
     signal clicked()
@@ -72,6 +73,7 @@ Rectangle {
         title: root.title
         key: root.tipKey
         description: root.tipDescription
+        side: root.tipSide
         hovering: mouse.containsMouse
     }
 

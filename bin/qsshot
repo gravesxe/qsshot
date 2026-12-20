@@ -81,6 +81,9 @@ Save:
       --cursor WHAT    hide (default) or show the mouse cursor in the
                        screenshot. Default: cursor in config.toml. P in
                        the overlay switches it for that screenshot only
+      --bar WHERE      put the bar (modes, actions, pills) at the bottom
+                       (default), top, left or right of the screen.
+                       Default: [gui] barPosition in config.toml
       --name WHAT      date (default: screenshot-<date>_<time>) or random
                        (5 to 10 random letters and digits) file names.
                        Default: [save] randomName in config.toml. N in
@@ -128,11 +131,11 @@ esc/q to quit.
 Environment:
   HQF_MODE, HQF_ACTION, HQF_FORMAT, HQF_CLIPBOARD, HQF_METADATA, HQF_CURSOR,
   HQF_ENGINES, HQF_NAME, HQF_EXPIRY, HQF_RATIO, HQF_UPSCALE,
-  HQF_SIZE_GRADIENT, HQF_SIZE_GRADIENT_SPEED
+  HQF_SIZE_GRADIENT, HQF_SIZE_GRADIENT_SPEED, HQF_BAR
                          Same as --mode, --action, --format, --clipboard,
                          --metadata, --cursor, --engines, --name, --expiry,
-                         --ratio, --upscale, --size-gradient and
-                         --size-gradient-speed.
+                         --ratio, --upscale, --size-gradient,
+                         --size-gradient-speed and --bar.
                          Options win.
   HQF_DIR                Directory holding shell.qml, if it is somewhere odd.
 
@@ -152,6 +155,7 @@ format=""
 clipboard=""
 metadata=""
 cursor=""
+bar=""
 size_gradient=""
 size_gradient_speed=""
 engines=""
@@ -232,6 +236,14 @@ set_cursor() {
     case "$c" in
         show|hide) cursor="$c" ;;
         *) die "bad cursor '$1' (use: show or hide)" ;;
+    esac
+}
+
+set_bar() {
+    b=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+    case "$b" in
+        top|bottom|left|right) bar="$b" ;;
+        *) die "bad bar position '$1' (use: top, bottom, left or right)" ;;
     esac
 }
 
@@ -321,6 +333,8 @@ while [ $# -gt 0 ]; do
         --metadata=*) set_metadata "${1#*=}" ;;
         --cursor) need_value "$1" $#; set_cursor "$2"; shift ;;
         --cursor=*) set_cursor "${1#*=}" ;;
+        --bar) need_value "$1" $#; set_bar "$2"; shift ;;
+        --bar=*) set_bar "${1#*=}" ;;
         --size-gradient) need_value "$1" $#; set_size_gradient "$2"; shift ;;
         --size-gradient=*) set_size_gradient "${1#*=}" ;;
         --size-gradient-speed) need_value "$1" $#; set_size_gradient_speed "$2"; shift ;;
@@ -383,6 +397,7 @@ fi
 [ -z "$clipboard" ] || export HQF_CLIPBOARD="$clipboard"
 [ -z "$metadata" ] || export HQF_METADATA="$metadata"
 [ -z "$cursor" ] || export HQF_CURSOR="$cursor"
+[ -z "$bar" ] || export HQF_BAR="$bar"
 [ -z "$engines" ] || export HQF_ENGINES="$engines"
 [ -z "$name" ] || export HQF_NAME="$name"
 [ -z "$expiry" ] || export HQF_EXPIRY="$expiry"
@@ -398,6 +413,7 @@ if [ "$dry_run" -eq 1 ]; then
     echo "HQF_CLIPBOARD=${HQF_CLIPBOARD:-}"
     echo "HQF_METADATA=${HQF_METADATA:-}"
     echo "HQF_CURSOR=${HQF_CURSOR:-}"
+    echo "HQF_BAR=${HQF_BAR:-}"
     echo "HQF_ENGINES=${HQF_ENGINES:-}"
     echo "HQF_NAME=${HQF_NAME:-}"
     echo "HQF_EXPIRY=${HQF_EXPIRY:-}"

@@ -57,6 +57,9 @@ Item {
     property int selected: -1
     // Space at the bottom of the monitor the toolbar must leave free (the bar)
     property real bottomReserve: 0
+    property real topReserve: 0
+    property real leftReserve: 0
+    property real rightReserve: 0
     // Space above the area taken by the size label (RegionSelector), which
     // the toolbar must not cover when it goes above the area
     property real labelSpace: 0
@@ -972,7 +975,7 @@ Item {
         color: editor.theme ? editor.theme.barBackground : Qt.rgba(0.05, 0.07, 0.09, 0.75)
         border.color: editor.theme ? editor.theme.barBorder : "transparent"
         border.width: 1
-        x: Math.max(10, Math.min(editor.width - width - 10, editor.ax + editor.aw / 2 - width / 2))
+        x: Math.max(10 + editor.leftReserve, Math.min(editor.width - editor.rightReserve - width - 10, editor.ax + editor.aw / 2 - width / 2))
         // With the option pills under it (they move with the bar)
         readonly property real groupHeight: height + (opts.visible ? opts.height + 6 : 0)
 
@@ -981,9 +984,9 @@ Item {
             if (below + groupHeight <= editor.height - editor.bottomReserve - 10)
                 return below;
             const above = editor.ay - editor.labelSpace - gap - groupHeight;
-            if (above >= 10)
+            if (above >= 10 + editor.topReserve)
                 return above;
-            return Math.max(10, Math.min(editor.height - editor.bottomReserve - groupHeight - 10, editor.ay + editor.ah - groupHeight - gap));
+            return Math.max(10 + editor.topReserve, Math.min(editor.height - editor.bottomReserve - groupHeight - 10, editor.ay + editor.ah - groupHeight - gap));
         }
 
         Row {
@@ -1179,7 +1182,7 @@ Item {
         id: colourPanel
 
         readonly property point spot: {
-            const w = width, h = height, gap = 8, top = 10;
+            const w = width, h = height, gap = 8, top = 10 + editor.topReserve;
             const bottom = editor.height - editor.bottomReserve - 10;
             const cx = Math.max(10, Math.min(editor.width - w - 10, opts.x + opts.width / 2 - w / 2));
             const groupBelow = bar.y >= editor.ay + editor.ah - 1;

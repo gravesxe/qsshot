@@ -11,7 +11,8 @@ import QtQuick.Window
 // Delayed, two-stage tooltip for icon-only controls (Material 3 style):
 //   after nameDelay   -> small pill with the name (+ key chip)
 //   after detailDelay -> grows into a rounded card with a short description
-// Sits centred above its parent. Drive it with `hovering`.
+// Sits centred above its parent (or below, left or right: `side`). Drive it
+// with `hovering`.
 Item {
     id: root
 
@@ -25,6 +26,9 @@ Item {
     // After the pointer leaves, wait this long before hiding
     property int hideDelay: 300
     property real gap: 10
+    // "above" (default), "below", "left" or "right" of the parent
+    property string side: "above"
+    readonly property bool sideways: side === "left" || side === "right"
     property real maxDescriptionWidth: 260
     // 0 = hidden, 1 = name, 2 = name + description
     property int stage: 0
@@ -36,6 +40,8 @@ Item {
     // Where the tooltip is anchored, in window coordinates (for edge clamping)
     property real anchorX: 0
     property real windowWidth: 0
+    property real anchorY: 0
+    property real windowHeight: 0
     readonly property real edgeMargin: 8
     readonly property real titleRowWidth: titleRow.implicitWidth
     readonly property real descriptionWidth: Math.min(descMetrics.advanceWidth + 1, maxDescriptionWidth)
@@ -64,7 +70,9 @@ Item {
     function updateAnchor() {
         const p = root.mapToItem(null, 0, 0);
         anchorX = p.x;
+        anchorY = p.y;
         windowWidth = root.Window.width;
+        windowHeight = root.Window.height;
     }
 
     onStageChanged: {
@@ -96,8 +104,12 @@ Item {
         }
     }
 
-    anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
-    anchors.bottom: parent ? parent.top : undefined
+    anchors.horizontalCenter: parent && !sideways ? parent.horizontalCenter : undefined
+    anchors.verticalCenter: parent && sideways ? parent.verticalCenter : undefined
+    anchors.bottom: parent && side === "above" ? parent.top : undefined
+    anchors.top: parent && side === "below" ? parent.bottom : undefined
+    anchors.right: parent && side === "left" ? parent.left : undefined
+    anchors.left: parent && side === "right" ? parent.right : undefined
     width: 0
     height: 0
     z: 1000
@@ -142,6 +154,10 @@ Item {
 
         // Centred above the control, but kept on screen near the edges
         x: {
+            if (root.side === "left")
+                return -width - root.gap - lift;
+            if (root.side === "right")
+                return root.gap + lift;
             const half = width / 2;
             if (root.windowWidth <= 0)
                 return -half;
@@ -154,8 +170,19 @@ Item {
                 root.cardShown = false;
 
         }
-        anchors.bottom: parent.top
-        anchors.bottomMargin: root.gap + lift
+        // Above: the bottom edge stays put, so the card grows upward.
+        // Below: grows downward. Sideways: centred, kept on screen.
+        y: {
+            if (root.side === "above")
+                return -height - root.gap - lift;
+            if (root.side === "below")
+                return root.gap + lift;
+            const half = height / 2;
+            if (root.windowHeight <= 0)
+                return -half;
+            const top = Math.max(root.edgeMargin, Math.min(root.anchorY - half, root.windowHeight - root.edgeMargin - height));
+            return top - root.anchorY;
+        }
         // Pill when small, rounded card when expanded (M3 plain -> rich tooltip)
         radius: bubble.card ? 14 : height / 2
         color: root.surface

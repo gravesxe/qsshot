@@ -11,6 +11,9 @@ Rectangle {
     property real targetX: 0
     property real targetY: 0
     property real sourceX: 0
+    // Where it flies from (a tab on the bar); -1 = targetY (horizontal bar)
+    property real sourceY: -1
+    property string tipSide: "above"
     property bool hovered: false
     property bool pulse: false
     property color shadowColor: "#80000000"
@@ -46,7 +49,7 @@ Rectangle {
     border.color: borderColor
     border.width: borderWidth
     x: active ? targetX : sourceX
-    y: targetY - height / 2
+    y: (active || sourceY < 0 ? targetY : sourceY) - height / 2
     scale: active ? (hovered ? 1.1 : 1) : inactiveScale
     opacity: active ? 1 : 0
     antialiasing: true
@@ -174,6 +177,7 @@ Rectangle {
         title: root.tipTitle
         description: root.tipText
         key: root.tipKey
+        side: root.tipSide
         hovering: root.hovered && root.active && root.tipTitle !== ""
         // The pill grows on hover; keep the tooltip at its normal size
         scale: 1 / root.scale

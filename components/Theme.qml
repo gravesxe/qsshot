@@ -136,6 +136,10 @@ Scope {
     readonly property bool translateEnabled: String(_get("translateEnabled", false)) === "true"
     readonly property string translateSite: String(_get("translateSite", "google"))
     readonly property string translateLanguage: String(_get("translateLanguage", "en"))
+    readonly property string guiBarPosition: {
+        const v = String(_get("guiBarPosition", "bottom")).trim().toLowerCase();
+        return ["top", "bottom", "left", "right"].indexOf(v) >= 0 ? v : "bottom";
+    }
     readonly property var guiHide: source.guiHide !== undefined ? source.guiHide : []
     readonly property var searchEngines: source.searchEngines !== undefined ? source.searchEngines : ["google"]
     readonly property bool saveOptimise: String(_get("saveOptimise", true)) === "true"

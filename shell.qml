@@ -244,6 +244,14 @@ Scope {
         const e = Number(Quickshell.env("HQF_SIZE_GRADIENT_SPEED") || "");
         return e > 0 ? e : theme.regionSizeGradientSpeed;
     }
+    // Where the bar sits: HQF_BAR (--bar) > [gui] barPosition (bottom)
+    readonly property string barPosition: {
+        const e = String(Quickshell.env("HQF_BAR") || "").trim().toLowerCase();
+        return ["top", "bottom", "left", "right"].indexOf(e) >= 0 ? e : theme.guiBarPosition;
+    }
+    readonly property bool barVertical: barPosition === "left" || barPosition === "right"
+    // Side a hover tip opens on: towards the middle of the screen
+    readonly property string tipSide: ({ "bottom": "above", "top": "below", "left": "right", "right": "left" })[barPosition]
     readonly property bool showCursor: chosenCursor ? chosenCursor === "show" : configuredCursor
     // Random file name (saved file, the file on the clipboard, a kept path)
     // instead of screenshot-<date>. Default: HQF_NAME (--name) > [save]
@@ -2127,8 +2135,53 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 
             required property var modelData
             property bool isFocused: modelData.name === root.activeScreenName
-            // The bottom bar, its pills and action toggles step aside while
-            // the picked area (being dragged, or held by the editor) covers
+            // Settled place of the bar (target sizes, not the animating
+            // ones): at [gui] barPosition, barMargin from that edge
+            readonly property real barMargin: themeRef ? themeRef.bottomMargin : 60
+            readonly property real barW: segmentedControl.targetMenuWidth
+            readonly property real barH: segmentedControl.targetMenuHeight
+            readonly property real barX: root.barPosition === "left" ? barMargin : root.barPosition === "right" ? width - barMargin - barW : (width - barW) / 2
+            readonly property real barY: root.barPosition === "top" ? barMargin : root.barPosition === "bottom" ? height - barMargin - barH : (height - barH) / 2
+            readonly property int togglesBefore: (root.editActive ? 1 : 0) + (root.lensActive ? 1 : 0)
+            readonly property int togglesAfter: (root.tempActive ? 1 : 0) + (root.shareActive ? 1 : 0) + (root.uploadActive ? 1 : 0) + (root.ocrActive ? 1 : 0) + (root.translateActive ? 1 : 0)
+
+            // Centre of the n-th action toggle before (left of / above) or
+            // after (right of / below) the bar
+            function toggleSlot(after, n) {
+                const d = 15 + 22 + 54 * n;
+                if (root.barVertical)
+                    return Qt.point(barX + barW / 2, after ? barY + barH + d : barY - d);
+                return Qt.point(after ? barX + barW + d : barX - d, barY + barH / 2);
+            }
+
+            // Centre of a tab on the bar, where its toggle flies from
+            function tabSpot(m) {
+                const c = segmentedControl.tabCenterX(m);
+                return root.barVertical ? Qt.point(barX + barW / 2, barY + c) : Qt.point(barX + c, barY + barH / 2);
+            }
+
+            // Box around the bar, its toggles and the pills
+            readonly property rect barCluster: {
+                const ext = (n) => n ? 15 + 54 * n : 0;
+                let l = barX, t = barY, r = barX + barW, b = barY + barH;
+                if (root.barVertical) {
+                    t -= ext(togglesBefore);
+                    b += ext(togglesAfter);
+                } else {
+                    l -= ext(togglesBefore);
+                    r += ext(togglesAfter);
+                }
+                if (pillRow.width > 0 && pillRow.height > 0) {
+                    l = Math.min(l, pillRow.x);
+                    t = Math.min(t, pillRow.y);
+                    r = Math.max(r, pillRow.x + pillRow.width);
+                    b = Math.max(b, pillRow.y + pillRow.height);
+                }
+                return Qt.rect(l, t, r - l, b - t);
+            }
+
+            // The bar, its pills and action toggles step aside while the
+            // picked area (being dragged, or held by the editor) covers
             // them; [edit] showBar = false hides them the whole time editing
             readonly property bool barHidden: {
                 if (root.editing && !root.theme.editShowBar)
@@ -2139,16 +2192,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 if (sel.targetWidth <= 0 || sel.targetHeight <= 0)
                     return false;
                 const ax = sel.targetX - modelData.x, ay = sel.targetY - modelData.y;
-                const half = segmentedControl.targetMenuWidth / 2;
-                const leftN = (root.editActive ? 1 : 0) + (root.lensActive ? 1 : 0);
-                const rightN = (root.tempActive ? 1 : 0) + (root.shareActive ? 1 : 0) + (root.uploadActive ? 1 : 0) + (root.ocrActive ? 1 : 0) + (root.translateActive ? 1 : 0);
-                const cx = width / 2;
-                const left = Math.min(cx - half - (leftN ? 15 + 54 * leftN : 0), cx - pillRow.width / 2);
-                const right = Math.max(cx + half + (rightN ? 15 + 54 * rightN : 0), cx + pillRow.width / 2);
-                const top = pillRow.y;
-                const bottom = segmentedControl.y + segmentedControl.height;
-                const m = 8;
-                return ax < right + m && ax + sel.targetWidth > left - m && ay < bottom + m && ay + sel.targetHeight > top - m;
+                const c = barCluster, m = 8;
+                return ax < c.x + c.width + m && ax + sel.targetWidth > c.x - m && ay < c.y + c.height + m && ay + sel.targetHeight > c.y - m;
             }
             property var themeRef: root.theme
             property var hyprMonitor: {
@@ -2587,7 +2632,11 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 canUndo: root.editPast.length > 0
                 canRedo: root.editFuture.length > 0
                 // Keep the toolbar clear of the bar and the pill row
-                bottomReserve: segmentedControl.visible ? segmentedControl.anchors.bottomMargin + segmentedControl.height + 56 : 0
+                // Keep the editor's toolbar off the bar's side of the screen
+                bottomReserve: segmentedControl.visible && root.barPosition === "bottom" ? overlay.height - overlay.barCluster.y : 0
+                topReserve: segmentedControl.visible && root.barPosition === "top" ? overlay.barCluster.y + overlay.barCluster.height : 0
+                leftReserve: segmentedControl.visible && root.barPosition === "left" ? overlay.barCluster.x + overlay.barCluster.width : 0
+                rightReserve: segmentedControl.visible && root.barPosition === "right" ? overlay.width - overlay.barCluster.x : 0
                 labelSpace: regionSelector.labelSpace
                 typing: root.editTyping
                 textSize: overlay.themeRef.editTextSize
@@ -2641,9 +2690,18 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 ocrActive: root.ocrActive
                 translateActive: root.translateActive
                 theme: overlay.themeRef
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: overlay.themeRef ? overlay.themeRef.bottomMargin : 60
+                vertical: root.barVertical
+                tipSide: root.tipSide
+                anchors.horizontalCenter: root.barVertical ? undefined : parent.horizontalCenter
+                anchors.verticalCenter: root.barVertical ? parent.verticalCenter : undefined
+                anchors.bottom: root.barPosition === "bottom" ? parent.bottom : undefined
+                anchors.top: root.barPosition === "top" ? parent.top : undefined
+                anchors.left: root.barPosition === "left" ? parent.left : undefined
+                anchors.right: root.barPosition === "right" ? parent.right : undefined
+                anchors.bottomMargin: overlay.barMargin
+                anchors.topMargin: overlay.barMargin
+                anchors.leftMargin: overlay.barMargin
+                anchors.rightMargin: overlay.barMargin
                 onModeSelected: (m) => {
                     if (!root.capturing)
                         root.mode = m;
@@ -2721,9 +2779,11 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 shadowColor: overlay.themeRef.toggleShadow
                 borderColor: overlay.themeRef.barBorder
                 borderWidth: 1
-                targetX: (overlay.width - segmentedControl.targetMenuWidth) / 2 - 15 - width
-                targetY: segmentedControl.y + segmentedControl.height / 2
-                sourceX: (overlay.width - segmentedControl.targetMenuWidth) / 2 + segmentedControl.tabCenterX("edit") - width / 2
+                targetX: overlay.toggleSlot(false, 0).x - width / 2
+                targetY: overlay.toggleSlot(false, 0).y
+                sourceX: root.barVertical ? targetX : overlay.tabSpot("edit").x - width / 2
+                sourceY: root.barVertical ? overlay.tabSpot("edit").y : -1
+                tipSide: root.tipSide
                 onClicked: root.editActive = false
             }
 
@@ -2747,9 +2807,11 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 shadowColor: overlay.themeRef.toggleShadow
                 borderColor: overlay.themeRef.barBorder
                 borderWidth: 1
-                targetX: (overlay.width - segmentedControl.targetMenuWidth) / 2 - 15 - width - (root.editActive ? 44 + 10 : 0)
-                targetY: segmentedControl.y + segmentedControl.height / 2
-                sourceX: (overlay.width - segmentedControl.targetMenuWidth) / 2 + segmentedControl.tabCenterX("lens") - width / 2
+                targetX: overlay.toggleSlot(false, (root.editActive ? 1 : 0)).x - width / 2
+                targetY: overlay.toggleSlot(false, (root.editActive ? 1 : 0)).y
+                sourceX: root.barVertical ? targetX : overlay.tabSpot("lens").x - width / 2
+                sourceY: root.barVertical ? overlay.tabSpot("lens").y : -1
+                tipSide: root.tipSide
                 onClicked: root.lensActive = false
             }
 
@@ -2773,9 +2835,11 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 shadowColor: overlay.themeRef.toggleShadow
                 borderColor: overlay.themeRef.barBorder
                 borderWidth: 1
-                targetX: (overlay.width + segmentedControl.targetMenuWidth) / 2 + 15
-                targetY: segmentedControl.y + segmentedControl.height / 2
-                sourceX: (overlay.width - segmentedControl.targetMenuWidth) / 2 + segmentedControl.tabCenterX("temp") - width / 2
+                targetX: overlay.toggleSlot(true, 0).x - width / 2
+                targetY: overlay.toggleSlot(true, 0).y
+                sourceX: root.barVertical ? targetX : overlay.tabSpot("temp").x - width / 2
+                sourceY: root.barVertical ? overlay.tabSpot("temp").y : -1
+                tipSide: root.tipSide
                 onClicked: root.tempActive = false
             }
 
@@ -2808,9 +2872,11 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 borderColor: overlay.themeRef.barBorder
                 borderWidth: 1
                 pulse: root.connectivityStatus === 0
-                targetX: (overlay.width + segmentedControl.targetMenuWidth) / 2 + 15 + (root.tempActive ? 44 + 10 : 0)
-                targetY: segmentedControl.y + segmentedControl.height / 2
-                sourceX: (overlay.width - segmentedControl.targetMenuWidth) / 2 + segmentedControl.tabCenterX("share") - width / 2
+                targetX: overlay.toggleSlot(true, (root.tempActive ? 1 : 0)).x - width / 2
+                targetY: overlay.toggleSlot(true, (root.tempActive ? 1 : 0)).y
+                sourceX: root.barVertical ? targetX : overlay.tabSpot("share").x - width / 2
+                sourceY: root.barVertical ? overlay.tabSpot("share").y : -1
+                tipSide: root.tipSide
                 onClicked: root.shareActive = false
             }
 
@@ -2834,9 +2900,11 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 shadowColor: overlay.themeRef.toggleShadow
                 borderColor: overlay.themeRef.barBorder
                 borderWidth: 1
-                targetX: (overlay.width + segmentedControl.targetMenuWidth) / 2 + 15 + (root.tempActive ? 44 + 10 : 0) + (root.shareActive ? 44 + 10 : 0)
-                targetY: segmentedControl.y + segmentedControl.height / 2
-                sourceX: (overlay.width - segmentedControl.targetMenuWidth) / 2 + segmentedControl.tabCenterX("upload") - width / 2
+                targetX: overlay.toggleSlot(true, (root.tempActive ? 1 : 0) + (root.shareActive ? 1 : 0)).x - width / 2
+                targetY: overlay.toggleSlot(true, (root.tempActive ? 1 : 0) + (root.shareActive ? 1 : 0)).y
+                sourceX: root.barVertical ? targetX : overlay.tabSpot("upload").x - width / 2
+                sourceY: root.barVertical ? overlay.tabSpot("upload").y : -1
+                tipSide: root.tipSide
                 onClicked: root.uploadActive = false
             }
 
@@ -2860,9 +2928,11 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 shadowColor: overlay.themeRef.toggleShadow
                 borderColor: overlay.themeRef.barBorder
                 borderWidth: 1
-                targetX: (overlay.width + segmentedControl.targetMenuWidth) / 2 + 15 + (root.tempActive ? 44 + 10 : 0) + (root.shareActive ? 44 + 10 : 0) + (root.uploadActive ? 44 + 10 : 0)
-                targetY: segmentedControl.y + segmentedControl.height / 2
-                sourceX: (overlay.width - segmentedControl.targetMenuWidth) / 2 + segmentedControl.tabCenterX("ocr") - width / 2
+                targetX: overlay.toggleSlot(true, (root.tempActive ? 1 : 0) + (root.shareActive ? 1 : 0) + (root.uploadActive ? 1 : 0)).x - width / 2
+                targetY: overlay.toggleSlot(true, (root.tempActive ? 1 : 0) + (root.shareActive ? 1 : 0) + (root.uploadActive ? 1 : 0)).y
+                sourceX: root.barVertical ? targetX : overlay.tabSpot("ocr").x - width / 2
+                sourceY: root.barVertical ? overlay.tabSpot("ocr").y : -1
+                tipSide: root.tipSide
                 onClicked: root.ocrActive = false
             }
 
@@ -2885,24 +2955,39 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 shadowColor: overlay.themeRef.toggleShadow
                 borderColor: overlay.themeRef.barBorder
                 borderWidth: 1
-                targetX: (overlay.width + segmentedControl.targetMenuWidth) / 2 + 15 + (root.tempActive ? 44 + 10 : 0) + (root.shareActive ? 44 + 10 : 0) + (root.uploadActive ? 44 + 10 : 0) + (root.ocrActive ? 44 + 10 : 0)
-                targetY: segmentedControl.y + segmentedControl.height / 2
-                sourceX: (overlay.width - segmentedControl.targetMenuWidth) / 2 + segmentedControl.tabCenterX("translate") - width / 2
+                targetX: overlay.toggleSlot(true, (root.tempActive ? 1 : 0) + (root.shareActive ? 1 : 0) + (root.uploadActive ? 1 : 0) + (root.ocrActive ? 1 : 0)).x - width / 2
+                targetY: overlay.toggleSlot(true, (root.tempActive ? 1 : 0) + (root.shareActive ? 1 : 0) + (root.uploadActive ? 1 : 0) + (root.ocrActive ? 1 : 0)).y
+                sourceX: root.barVertical ? targetX : overlay.tabSpot("translate").x - width / 2
+                sourceY: root.barVertical ? overlay.tabSpot("translate").y : -1
+                tipSide: root.tipSide
                 onClicked: root.translateActive = false
             }
 
-            Row {
+            Grid {
                 // Below the bar and the action toggles: their hover tips
-                // open upwards over this row and must stay readable
+                // open over this row and must stay readable. On the side
+                // of the bar facing the middle of the screen; a column
+                // beside an upright bar.
                 id: pillRow
                 z: 1
                 visible: overlay.isFocused && overlay.isReady && !root.capturing && !root.picking && !overlay.barHidden
                 spacing: 10
-                anchors.horizontalCenter: segmentedControl.horizontalCenter
-                anchors.bottom: segmentedControl.top
+                rows: root.barVertical ? -1 : 1
+                columns: root.barVertical ? 1 : -1
+                horizontalItemAlignment: root.barPosition === "right" ? Grid.AlignRight : Grid.AlignLeft
+                anchors.horizontalCenter: root.barVertical ? undefined : segmentedControl.horizontalCenter
+                anchors.verticalCenter: root.barVertical ? segmentedControl.verticalCenter : undefined
+                anchors.bottom: root.barPosition === "bottom" ? segmentedControl.top : undefined
+                anchors.top: root.barPosition === "top" ? segmentedControl.bottom : undefined
+                anchors.left: root.barPosition === "left" ? segmentedControl.right : undefined
+                anchors.right: root.barPosition === "right" ? segmentedControl.left : undefined
                 anchors.bottomMargin: 12
+                anchors.topMargin: 12
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
 
                 FileTypeButton {
+                    tipSide: root.tipSide
                     visible: root.shown("name")
                     theme: overlay.themeRef
                     title: "Name"
@@ -2913,6 +2998,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 }
 
                 FileTypeButton {
+                    tipSide: root.tipSide
                     visible: root.shown("type")
                     theme: overlay.themeRef
                     label: root.askFormat && !root.chosenFormat ? "Ask" : root.formatExt(root.saveFormat).toUpperCase()
@@ -2920,6 +3006,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 }
 
                 FileTypeButton {
+                    tipSide: root.tipSide
                     visible: root.shown("clipboard")
                     theme: overlay.themeRef
                     title: "Clipboard"
@@ -2930,6 +3017,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 }
 
                 FileTypeButton {
+                    tipSide: root.tipSide
                     visible: root.shown("metadata")
                     theme: overlay.themeRef
                     title: "Metadata"
@@ -2940,6 +3028,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 }
 
                 FileTypeButton {
+                    tipSide: root.tipSide
                     visible: root.shown("upscale")
                     theme: overlay.themeRef
                     title: "Upscale"
@@ -2950,6 +3039,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 }
 
                 FileTypeButton {
+                    tipSide: root.tipSide
                     visible: root.shown("cursor")
                     theme: overlay.themeRef
                     title: "Cursor"
@@ -2960,6 +3050,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 }
 
                 FileTypeButton {
+                    tipSide: root.tipSide
                     visible: root.mode === "region" && root.shown("ratio")
                     theme: overlay.themeRef
                     title: "Ratio"
@@ -2970,6 +3061,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 }
 
                 FileTypeButton {
+                    tipSide: root.tipSide
                     visible: root.lensActive
                     theme: overlay.themeRef
                     title: "Search"
@@ -2980,6 +3072,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 }
 
                 FileTypeButton {
+                    tipSide: root.tipSide
                     visible: root.uploadActive && root.shown("upload")
                     theme: overlay.themeRef
                     title: "Keep"

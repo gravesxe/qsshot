@@ -373,6 +373,7 @@ Save:
   --name WHAT          date (default) or random file name
   --upscale WHEN       AI upscale: off, auto (small images only) or always
   --cursor WHAT        hide (default) or show the mouse cursor
+  --bar WHERE          bar at the bottom (default), top, left or right
   --size-gradient on|off  colour bands in the region size label
   --size-gradient-speed N how fast the bands move (1 = default, 2 = twice as fast)
 
@@ -509,6 +510,17 @@ hide = ["share", "ocr"]
 A hidden item's key goes too (`k` for Share, and so on). Region, Window, Edit and Temp can't be hidden. Command-line flags still work: `qsshot --share` shares even with Share hidden, and its pill shows next to the bar so you can still turn it off. A hidden pill's setting keeps its `config.toml` value, so `hide = ["metadata"]` with `stripMetadata = true` always strips.
 
 With Home Manager: `programs.qsshot.settings.gui.hide = [ "share" "ocr" ];`
+
+### Bar position
+
+The bar sits at the bottom of the screen by default. Move it to another edge:
+
+```toml
+[gui]
+barPosition = "left"   # "bottom", "top", "left" or "right"
+```
+
+On the left or right it stands upright, one tab per row. The pills go on the side facing the middle of the screen, the action toggles above and below it, and hover tips open towards the middle. `bottomMargin` is the distance from whichever edge it is on. `--bar top` (or `HQF_BAR=top`) sets it for one run.
 
 ### Freeze
 
@@ -835,6 +847,7 @@ Site and language are set in `config.toml` only. The text goes to the site in th
 - `HQF_CLIPBOARD`: `image`, `path` or `none`, same as `--clipboard`
 - `HQF_METADATA`: `strip` or `keep`, same as `--metadata`
 - `HQF_CURSOR`: `show` or `hide`, same as `--cursor`
+- `HQF_BAR`: `bottom`, `top`, `left` or `right`, same as `--bar`
 - `HQF_ENGINES`: image search engines, same as `--engines`
 - `HQF_NAME`: `date` or `random`, same as `--name`
 - `HQF_EXPIRY`: `1h`, `12h`, `24h` or `72h`, same as `--expiry`

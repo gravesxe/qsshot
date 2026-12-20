@@ -11,7 +11,7 @@ dimOpacity = 0.6
 borderRadius = 10
 # Selection outline thickness
 outlineThickness = 2
-# Distance from bottom edge to the bar
+# Distance from the screen edge to the bar (the edge [gui] barPosition picks)
 bottomMargin = 60
 # Global animation toggle (true/false)
 animations = true
@@ -55,6 +55,10 @@ annotationTool = "builtin"
 #   "ratio"         Ratio pill and shift + R
 # Example: hide = ["share", "ocr"]
 hide = []
+# Where the bar (modes, actions and the pills) sits: "bottom", "top", "left"
+# or "right". On the left or right it stands upright, and the pills go on
+# the side facing the middle of the screen. --bar sets it for one run.
+barPosition = "bottom"
 
 [bar]
 # Segmented control background

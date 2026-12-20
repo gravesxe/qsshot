@@ -21,10 +21,22 @@ Rectangle {
     property real tabPadding: 16
     property real actionItemSize: 44
     property real actionDividerSize: 20
+    // Upright bar (left or right of the screen): tabs stacked, each a row
+    // as wide as the widest tab, labels lined up on the left
+    property bool vertical: false
+    property real tabHeight: 42
+    // Side the hover tips open on (towards the middle of the screen)
+    property string tipSide: "above"
     readonly property real actionsWidth: actions.length > 0 ? actions.length * actionItemSize + actionDividerSize : 0
-    // Settled width: only tabs on the bar count (toggled-on actions collapse,
-    // [gui] hide removes some). shell.qml places the action toggles from it.
-    readonly property real targetMenuWidth: modes.filter((m) => !isCollapsed(m)).reduce((w, m) => w + tabWidth(m), 0) + actionsWidth + 8
+    // Settled length along the bar: only tabs on the bar count (toggled-on
+    // actions collapse, [gui] hide removes some). shell.qml places the
+    // action toggles from it.
+    readonly property real targetMenuLength: modes.filter((m) => !isCollapsed(m)).reduce((w, m) => w + tabExtent(m), 0) + actionsWidth + 8
+    // Upright: every tab is as wide as the widest one (all of them, so
+    // turning an action on doesn't change the width)
+    readonly property real widestTab: modes.reduce((w, m) => Math.max(w, tabWidth(m)), actionItemSize)
+    readonly property real targetMenuWidth: vertical ? widestTab + 8 : targetMenuLength
+    readonly property real targetMenuHeight: vertical ? targetMenuLength : 50
     readonly property var tabInfo: ({
         "region": {
             "icon": "󰒉",
@@ -139,16 +151,22 @@ Rectangle {
         return Math.ceil((isToggle(m) ? tabFont : tabFontBold).advanceWidth(info.icon + "  " + info.label)) + 2 * tabPadding;
     }
 
-    // Centre of a tab in the settled (target) layout, relative to the bar's left edge.
+    // Size of a tab along the bar
+    function tabExtent(m) {
+        return vertical ? tabHeight : tabWidth(m);
+    }
+
+    // Centre of a tab in the settled (target) layout, along the bar from
+    // its left (or, upright, top) edge.
     function tabCenterX(name) {
         let x = 4;
         for (let i = 0; i < modes.length; i++) {
             const m = modes[i];
             if (m === name)
-                return x + tabWidth(m) / 2;
+                return x + tabExtent(m) / 2;
 
             if (!isCollapsed(m))
-                x += tabWidth(m);
+                x += tabExtent(m);
 
             if (m === actionsAfter)
                 x += actionsWidth;
@@ -157,9 +175,9 @@ Rectangle {
         return x;
     }
 
-    height: 50
+    height: targetMenuHeight
     width: targetMenuWidth
-    radius: height / 2
+    radius: 25
     color: theme ? theme.barBackground : "transparent"
     border.color: theme ? theme.barBorder : "transparent"
     border.width: 1
@@ -194,8 +212,8 @@ Rectangle {
         }
         property bool collapsed: bar.isCollapsed(modelData)
 
-        width: collapsed ? 0 : bar.tabWidth(modelData)
-        height: bar.height - 8
+        width: bar.vertical ? bar.targetMenuWidth - 8 : (collapsed ? 0 : bar.tabWidth(modelData))
+        height: bar.vertical ? (collapsed ? 0 : bar.tabHeight) : bar.tabHeight
         visible: width > 0
 
         MouseArea {
@@ -226,7 +244,8 @@ Rectangle {
         }
 
         Text {
-            anchors.centerIn: parent
+            x: tabItem.bar.vertical ? tabItem.bar.tabPadding : (parent.width - width) / 2
+            anchors.verticalCenter: parent.verticalCenter
             text: tabItem.info.icon + "  " + tabItem.info.label
             // Always the plain look: the highlight pill, drawn on top,
             // carries its own copy of the selected label
@@ -252,6 +271,7 @@ Rectangle {
             title: tabItem.info.hint
             description: tabItem.info.desc || ""
             key: tabItem.info.key
+            side: tabItem.bar.tipSide
             hovering: tabMouse.containsMouse && !tabMouse.pressed && !tabItem.collapsed && tabItem.info.hint !== ""
         }
 
@@ -264,11 +284,22 @@ Rectangle {
 
         }
 
+        Behavior on height {
+            SpringAnimation {
+                spring: 4
+                damping: 0.25
+                mass: 1
+            }
+
+        }
+
     }
 
-    Row {
+    Grid {
         anchors.fill: parent
         anchors.margins: 4
+        rows: root.vertical ? -1 : 1
+        columns: root.vertical ? 1 : -1
 
         Repeater {
             model: root.modes.slice(0, root.modes.indexOf(root.actionsAfter) + 1)
@@ -279,20 +310,21 @@ Rectangle {
 
         }
 
-        Row {
+        Grid {
             id: actionGroup
 
             visible: root.actions.length > 0
-            height: root.height - 8
+            rows: root.vertical ? -1 : 1
+            columns: root.vertical ? 1 : -1
 
             Item {
-                width: root.actionDividerSize
-                height: parent.height
+                width: root.vertical ? root.targetMenuWidth - 8 : root.actionDividerSize
+                height: root.vertical ? root.actionDividerSize : root.tabHeight
 
                 Rectangle {
                     anchors.centerIn: parent
-                    width: 1
-                    height: parent.height - 20
+                    width: root.vertical ? parent.width - 20 : 1
+                    height: root.vertical ? 1 : parent.height - 20
                     color: theme ? theme.barBorder : "transparent"
                 }
 
@@ -311,15 +343,15 @@ Rectangle {
                         "key": ""
                     }
 
-                    width: root.actionItemSize
-                    height: parent.height
+                    width: root.vertical ? root.targetMenuWidth - 8 : root.actionItemSize
+                    height: root.vertical ? root.actionItemSize : root.tabHeight
 
                     Rectangle {
                         id: actionButton
 
                         anchors.centerIn: parent
-                        width: parent.height
-                        height: parent.height
+                        width: root.tabHeight
+                        height: root.tabHeight
                         radius: height / 2
                         color: actionMouse.containsMouse && theme ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.2) : "transparent"
                         scale: actionMouse.pressed ? 0.88 : 1
@@ -375,6 +407,7 @@ Rectangle {
                         title: actionItem.info.hint
                         description: actionItem.info.desc || ""
                         key: actionItem.info.key
+                        side: root.tipSide
                         hovering: actionMouse.containsMouse && !actionMouse.pressed
                     }
 
@@ -398,14 +431,14 @@ Rectangle {
     Rectangle {
         id: highlight
 
-        width: root.tabWidth(root.mode)
-        height: parent.height - 8
-        y: 4
+        width: root.vertical ? root.targetMenuWidth - 8 : root.tabWidth(root.mode)
+        height: root.tabHeight
         radius: height / 2
         color: theme ? theme.accent : "transparent"
         // From the target width, not `width`: that one is animating, and
         // each frame would hand x a new target and restart its animation
-        x: root.tabCenterX(root.mode) - root.tabWidth(root.mode) / 2
+        x: root.vertical ? 4 : root.tabCenterX(root.mode) - root.tabWidth(root.mode) / 2
+        y: root.vertical ? root.tabCenterX(root.mode) - root.tabHeight / 2 : 4
         // Drawn over the tab row and clipped to the pill: it covers the
         // plain labels and shows the selected-colour ones, so each label
         // changes colour exactly where the pill edge passes while it slides
@@ -422,8 +455,8 @@ Rectangle {
                     "label": modelData
                 }
 
-                x: root.tabCenterX(modelData) - highlight.x - width / 2
-                anchors.verticalCenter: parent.verticalCenter
+                x: root.vertical ? root.tabPadding : root.tabCenterX(modelData) - highlight.x - width / 2
+                y: root.vertical ? root.tabCenterX(modelData) - highlight.y - height / 2 : (highlight.height - height) / 2
                 text: info.icon + "  " + info.label
                 color: root.theme ? root.theme.accentText : "black"
                 font.weight: Font.Bold
@@ -434,6 +467,14 @@ Rectangle {
 
         // One smooth ease-out, no bounce (a loose spring wobbled)
         Behavior on x {
+            NumberAnimation {
+                duration: 260
+                easing.type: Easing.OutCubic
+            }
+
+        }
+
+        Behavior on y {
             NumberAnimation {
                 duration: 260
                 easing.type: Easing.OutCubic
@@ -452,6 +493,15 @@ Rectangle {
     }
 
     Behavior on width {
+        SpringAnimation {
+            spring: 4
+            damping: 0.25
+            mass: 1
+        }
+
+    }
+
+    Behavior on height {
         SpringAnimation {
             spring: 4
             damping: 0.25
