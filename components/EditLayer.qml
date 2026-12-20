@@ -99,7 +99,7 @@ Item {
     // Only strokes whose box reaches the shape's: the rest can't touch it.
     function erasersAfter(i) {
         const out = [];
-        const e = i < ops.length ? extent(ops[i]) : null;
+        const e = i >= 0 && i < ops.length ? extent(ops[i]) : null;
         for (let k = i + 1; e && k < ops.length; k++) {
             if (ops[k].t !== "erase")
                 continue;
@@ -110,6 +110,34 @@ Item {
         }
         return out;
     }
+
+    // Slots for the shapes (see the shapes Repeater): one per shape
+    ListModel {
+        id: slotModel
+    }
+
+    function syncSlots() {
+        while (slotModel.count < ops.length)
+            slotModel.append({});
+        if (slotModel.count > ops.length)
+            slotModel.remove(ops.length, slotModel.count - ops.length);
+    }
+
+    onOpsChanged: syncSlots()
+    Component.onCompleted: syncSlots()
+
+    // Alt + drag of the area: how far the shapes are drawn from their own
+    // spot until it ends (they then shift for real, once)
+    property real shiftX: 0
+    property real shiftY: 0
+    // A Select move ({ids, dx, dy} or null): the moving shapes are only
+    // drawn shifted until the drag ends (writing every move into ops made
+    // slots update on both monitors)
+    property var dragShift: null
+    readonly property real dragX: dragShift ? dragShift.dx : 0
+    readonly property real dragY: dragShift ? dragShift.dy : 0
+    // The area touches this monitor: shapes are drawn here at all
+    readonly property bool areaHere: ax < width && ax + aw > 0 && ay < height && ay + ah > 0
 
     readonly property bool liveErasing: current !== null && current.t === "erase"
 
@@ -136,6 +164,8 @@ Item {
     // A move or resize is about to change shape `index` (for undo)
     signal changeStarted()
     signal opChanged(int index, var op)
+    // A Select move in progress (ids, dx, dy), or ended (null)
+    signal moveShown(var shift)
     // Eraser: shape `index` is gone (changeStarted came first, once a sweep)
     signal erased(int index)
     // Alt + drag inside the area: move it ("begin", "move", "end",
@@ -427,19 +457,27 @@ Item {
         return Math.hypot(px - x1 - t * dx, py - y1 - t * dy);
     }
 
+    readonly property var pointBounds: new WeakMap()
+
     // A box's edges, whatever way it was dragged (a brush stroke: its points')
     function bounds(op) {
         if (op.t === "marker")
             return { l: op.x - op.d / 2, t: op.y - op.d / 2, r: op.x + op.d / 2, b: op.y + op.d / 2 };
         if (op.t === "brush" || op.t === "erase") {
-            const b = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
-            for (let i = 0; i < op.p.length; i += 2) {
-                b.l = Math.min(b.l, op.p[i]);
-                b.r = Math.max(b.r, op.p[i]);
-                b.t = Math.min(b.t, op.p[i + 1]);
-                b.b = Math.max(b.b, op.p[i + 1]);
+            // Kept per stroke (a changed op is a new object): every slot asks
+            // for these on each change, and a long stroke has many points
+            let b = pointBounds.get(op);
+            if (!b) {
+                b = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+                for (let i = 0; i < op.p.length; i += 2) {
+                    b.l = Math.min(b.l, op.p[i]);
+                    b.r = Math.max(b.r, op.p[i]);
+                    b.t = Math.min(b.t, op.p[i + 1]);
+                    b.b = Math.max(b.b, op.p[i + 1]);
+                }
+                pointBounds.set(op, b);
             }
-            return b;
+            return Object.assign({}, b);
         }
         return { l: Math.min(op.x, op.x + op.w), t: Math.min(op.y, op.y + op.h), r: Math.max(op.x, op.x + op.w), b: Math.max(op.y, op.y + op.h) };
     }
@@ -1050,32 +1088,70 @@ Item {
         height: editor.ah
         clip: true
 
+        // One slot per shape. Not `model: editor.ops`: every change makes
+        // a new list, and a list model rebuilt every slot on each pointer
+        // move of a Select drag (75 ms a move with 25 shapes). slotModel
+        // only grows or shrinks; each slot takes its shape, and its eraser
+        // strokes, only when they really changed.
         Repeater {
-            model: editor.ops
+            model: slotModel
 
             // Each shape in its own slot, so eraser strokes drawn after it
             // can rub out its pixels (erase.frag: alpha x (1 - mask))
             delegate: Item {
                 id: slot
 
-                required property var modelData
                 required property int index
-                readonly property bool isErase: modelData.t === "erase"
-                // An eraser stroke draws nothing: no shape, no mask
-                readonly property var erasers: isErase ? [] : editor.erasersAfter(index)
+                // Set by sync(), never bound: a bound var property holds a
+                // copy, so each change would look new to every slot
+                property var modelData: null
+                readonly property bool isErase: modelData !== null && modelData.t === "erase"
+                // Eraser strokes drawn after this shape that reach it
+                property var erasers: []
+                readonly property bool dragging: editor.dragShift !== null && editor.dragShift.ids.indexOf(index) !== -1
 
+                function same(a, b) {
+                    return a.length === b.length && a.every((o, k) => o === b[k]);
+                }
+
+                function sync() {
+                    // A slot being removed has index -1
+                    const op = index >= 0 && index < editor.ops.length ? editor.ops[index] : null;
+                    if (modelData !== op)
+                        modelData = op;
+                    // An eraser stroke draws nothing: no shape, no mask
+                    const e = op === null || op.t === "erase" ? [] : editor.erasersAfter(index);
+                    if (!same(erasers, e))
+                        erasers = e;
+                }
+
+                onIndexChanged: sync()
+                Component.onCompleted: sync()
+
+                Connections {
+                    function onOpsChanged() {
+                        slot.sync();
+                    }
+
+                    target: editor
+                }
+
+                // Alt + drag of the area: shapes stay put on screen until it
+                // ends; a Select move shifts the shapes it moves
+                x: editor.shiftX + (dragging ? editor.dragX : 0)
+                y: editor.shiftY + (dragging ? editor.dragY : 0)
                 width: editor.aw
                 height: editor.ah
                 z: index
                 // The text being typed shows as its text field instead
-                visible: !(editor.typing && editor.typing.index === index) && modelData.t !== "erase"
+                visible: modelData !== null && !(editor.typing && editor.typing.index === index) && !isErase
                 layer.enabled: !isErase && (erasers.length > 0 || editor.liveErasing)
 
                 // Every slot is rebuilt when the list changes: an eraser
                 // stroke's stays light (no Annotation)
                 Loader {
                     anchors.fill: parent
-                    active: !slot.isErase
+                    active: slot.modelData !== null && !slot.isErase && editor.areaHere
 
                     sourceComponent: Annotation {
                         fontFamily: editor.textFont
@@ -1104,6 +1180,9 @@ Item {
                     visible: false
                     sourceItem: eraseMask
                     hideSource: true
+                    // A shape being moved slides under the eraser strokes,
+                    // which stay where they are (as in the output)
+                    sourceRect: slot.dragging ? Qt.rect(editor.dragX, editor.dragY, editor.aw, editor.ah) : Qt.rect(0, 0, 0, 0)
                 }
 
                 layer.effect: ShaderEffect {
@@ -1162,9 +1241,9 @@ Item {
         readonly property color accent: editor.theme ? editor.theme.accent : "#58a6ff"
         readonly property var b: op && !editor.isSegment(op) ? editor.bounds(op) : null
 
-        x: editor.ax
-        y: editor.ay
-        visible: op !== null && editor.tool === "select" && !editor.reselecting
+        x: editor.ax + editor.shiftX + editor.dragX
+        y: editor.ay + editor.shiftY + editor.dragY
+        visible: op !== null && editor.tool === "select" && !editor.reselecting && editor.areaHere
 
         // Box (or ring round a marker)
         Rectangle {
@@ -1258,9 +1337,9 @@ Item {
     // Several picked shapes: each its tinted outline (no handles; drag one
     // to move them all), and the selection box while it is dragged
     Item {
-        x: editor.ax
-        y: editor.ay
-        visible: editor.tool === "select" && !editor.reselecting
+        x: editor.ax + editor.shiftX + editor.dragX
+        y: editor.ay + editor.shiftY + editor.dragY
+        visible: editor.tool === "select" && !editor.reselecting && editor.areaHere
 
         Repeater {
             model: editor.group
@@ -1575,10 +1654,8 @@ Item {
                     changed = true;
                     editor.changeStarted();
                 }
-                if (changed) {
-                    for (let k = 0; k < orig.length; k++)
-                        editor.opChanged(editor.group[k], editor.moved(orig[k], dx, dy));
-                }
+                if (changed)
+                    editor.moveShown({ "ids": editor.group.slice(), "dx": dx, "dy": dy });
             } else if (action === "move" || action === "resize") {
                 const dx = lx - sx, dy = ly - sy;
                 if (!changed && (dx !== 0 || dy !== 0)) {
@@ -1586,13 +1663,29 @@ Item {
                     changed = true;
                     editor.changeStarted();
                 }
-                if (changed)
-                    editor.opChanged(index, action === "move" ? editor.moved(orig, dx, dy) : editor.resized(orig, handle, dx, dy));
+                if (changed && action === "move")
+                    editor.moveShown({ "ids": [index], "dx": dx, "dy": dy });
+                else if (changed)
+                    editor.opChanged(index, editor.resized(orig, handle, dx, dy));
             }
         }
+
+        // A Select move ends: the shapes move for real, once
+        function finishMove() {
+            const d = editor.dragShift;
+            if (!d)
+                return ;
+            for (let k = 0; k < d.ids.length; k++) {
+                const o = action === "groupMove" || d.ids.length > 1 ? orig[k] : orig;
+                editor.opChanged(d.ids[k], editor.moved(o, d.dx, d.dy));
+            }
+            editor.moveShown(null);
+        }
+
         onReleased: (mouse) => {
             editor.shiftHeld = (mouse.modifiers & Qt.ShiftModifier) !== 0;
             const was = action;
+            finishMove();
             action = "";
             if (was === "areaMove") {
                 editor.areaMoved("end", mouse.x + editor.offsetX, mouse.y + editor.offsetY);
@@ -1645,6 +1738,7 @@ Item {
                 editor.drawn(op);
         }
         onCanceled: {
+            finishMove();
             if (action === "areaMove")
                 editor.areaMoved("cancel", 0, 0);
             editor.band = null;

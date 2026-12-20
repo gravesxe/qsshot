@@ -942,6 +942,9 @@ Scope {
         root.editSelected = -1;
         root.editGroup = [];
         root.editCurrent = null;
+        root.editDrag = null;
+        root.editShift = Qt.point(0, 0);
+        root.editMoveStart = null;
         regionSelection.show(g.x, g.y, width, height);
         root.editing = true;
     }
@@ -960,6 +963,9 @@ Scope {
         root.editSelected = -1;
         root.editGroup = [];
         root.editCurrent = null;
+        root.editDrag = null;
+        root.editShift = Qt.point(0, 0);
+        root.editMoveStart = null;
         if (!keepBox && root.editArea)
             regionSelection.clear(root.editArea.x, root.editArea.y);
         root.editArea = null;
@@ -1015,6 +1021,9 @@ Scope {
     // undo history's, shift back by the move. The area stays inside the
     // box round all monitors. Not an undo step itself.
     property var editMoveStart: null
+    property point editShift: Qt.point(0, 0)
+    // A Select move in progress (EditLayer dragShift), shared by every monitor
+    property var editDrag: null
 
     function shiftedOp(op, dx, dy) {
         const o = Object.assign({}, op);
@@ -1058,10 +1067,15 @@ Scope {
         const shift = (ops) => ops.map((op) => shiftedOp(op, -dx, -dy));
         // Moved back to where it was: the area as it came (window, screen)
         root.editArea = dx === 0 && dy === 0 ? st.area : Object.assign({}, a, { "x": nx, "y": ny, "lx": nx, "ly": ny, "screen": "*" });
-        root.editOps = shift(st.ops);
         regionSelection.show(nx, ny, a.w, a.h);
-        if (phase === "move")
+        // While dragging the shapes are only drawn shifted (shifting every
+        // shape on each move redrew them all); they move for real at the end
+        if (phase === "move") {
+            root.editShift = Qt.point(-dx, -dy);
             return ;
+        }
+        root.editOps = shift(st.ops);
+        root.editShift = Qt.point(0, 0);
         root.editMoveStart = null;
         if (dx !== 0 || dy !== 0) {
             root.editPast = root.editPast.map(shift);
@@ -2895,6 +2909,9 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 colourOpen: root.editColourOpen
                 sizeOpen: root.editSizeOpen
                 eraserSize: root.editStyle.eraserSize
+                shiftX: root.editShift.x
+                shiftY: root.editShift.y
+                dragShift: root.editDrag
                 backdrop: overlay.backdrop
                 offsetX: overlay.modelData.x
                 offsetY: overlay.modelData.y
@@ -2916,6 +2933,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 group: root.editGroup
                 onChangeStarted: root.pushEditHistory()
                 onOpChanged: (i, op) => root.setEditOp(i, op)
+                onMoveShown: (shift) => root.editDrag = shift
                 onErased: (i) => {
                     root.editOps = root.editOps.filter((_, k) => k !== i);
                     root.editSelected = -1;
