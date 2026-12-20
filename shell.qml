@@ -382,17 +382,15 @@ Scope {
     property var theme: themeObj
     property bool capturing: false
     property bool overlaysVisible: true
-    // Stills for freeze, grabbed with grim before the overlay appears
-    // (stillCmd): c-<output>.ppm is the screen at the key press (freeze
-    // first: the launcher grabs it before Quickshell starts) with the
-    // cursor as it really was, n-<output>.ppm is grabbed later with the
-    // cursor hidden, patch.ppm is the box round the cursor without it. The
-    // overlay shows c-; Hide covers the cursor with the patch if the
-    // content under the box is still (patchRect set), so Show and Hide
-    // differ only in the cursor. Over moving content (video) a box from a
-    // later frame would show as a square, so Hide then uses n- (the later
-    // frame). The shot is cut from the same files: what you see is what is
-    // captured.
+    // Stills for freeze, made by scripts/stills.sh before the overlay
+    // appears (the launcher starts it at the key press, while Quickshell
+    // loads; stillCmd waits for it): c-<output>.ppm is the screen at the key
+    // press with the cursor as it really was, n-<output>.ppm is grabbed
+    // later with the cursor hidden, patch.ppm a clean piece over the cursor
+    // (patchRect). The overlay shows c-, with the patch on top for Hide;
+    // without a patch (still content that changed past it, e.g. a hover
+    // highlight that ended) Hide shows n-. The shot is cut from the same
+    // files: what you see is what is captured.
     // Until they exist the overlays stay unmapped. stillDir "" after
     // stillsDone = the grab failed: the overlays fall back to a
     // ScreencopyView.
@@ -1576,115 +1574,13 @@ qss_translate() {
 
     // qss_cursor_hide / qss_cursor_show, shared by the pipeline and the
     // still grab at start (stillCmd). Need $qss_dir for their scratch files.
-    readonly property string cursorFns: `
-# Hyprland (0.57, NVIDIA) draws the cursor into every capture, grim -c or
-# not (not caused by the dynamic-cursors plugin: same with it off), so the
-# cursor is made invisible around captures that must not show it: the clean
-# still at start, and a live capture that can't be cut from the stills.
-# cursor:invisible is global: qss_cursor_show (also in the EXIT traps) puts
-# it back. Lua configs refuse "keyword", so "eval" is the fallback. Nothing
-# happens if the cursor is already invisible.
-# Quickshell kills its children outright on exit (no EXIT trap), so a hide
-# also starts a detached guard: if the marker file is still there after 4 s
-# (longer than any hide), it turns the cursor back on itself.
-# The cursor leaves captures 20-500 ms after the switch (~175 ms typical;
-# slower with dynamic-cursors or a moving mouse), and nothing tells when.
-# So qss_cursor_hide watches a 64x64 square around the cursor (cur0 = with
-# it). Still mouse: done once the 7x7 pixels at the hotspot changed and the
-# square stopped changing (needing the hotspot keeps a blinking caret
-# elsewhere in the square from counting). Moving mouse or moving picture:
-# pixels can't tell, so it waits 1.1 s from the switch; 1.6 s at most.
-# "qss_cursor_hide settle" first waits (up to 8 tries) for the square to
-# stop changing, so a fading-in overlay isn't taken for the cursor leaving.
-qss_cursor_hid=
-qss_cursor_set() {
-    [ "$(hyprctl keyword cursor:invisible "$1" 2>/dev/null)" = ok ] && return 0
-    [ "$(hyprctl eval "hl.config({cursor={invisible=$1}})" 2>/dev/null)" = ok ]
-}
-# qss_ms: milliseconds in $qss_t (whole seconds if date has no %N)
-qss_ms() { qss_t=$(date +%s%3N 2>/dev/null); case $qss_t in ''|*[!0-9]*) qss_t=$(( $(date +%s) * 1000 )) ;; esac; }
-# qss_hot FILE: the 7x7 pixels at the hotspot of a 64x64 PPM square
-qss_hot() {
-    qss_r=0; qss_y0=$((qss_hy > 0 ? qss_hy - 1 : 0)); qss_x0=$((qss_hx > 0 ? qss_hx - 1 : 0))
-    while [ "$qss_r" -lt 7 ]; do
-        od -An -v -tx1 -j $((13 + ((qss_y0 + qss_r) * 64 + qss_x0) * 3)) -N 21 "$1" 2>/dev/null
-        qss_r=$((qss_r + 1))
-    done
-}
-qss_sq() { timeout 2 grim -t ppm -g "$qss_cg" "$qss_dir/$1.ppm" 2>/dev/null; }
-qss_cursor_hide() {
-    qss_settle=$1
-    case $(hyprctl getoption cursor:invisible -j 2>/dev/null) in *'"bool": false'*) ;; *) return 0 ;; esac
-    qss_cg=; qss_moved=
-    qss_cp=$(hyprctl cursorpos 2>/dev/null)
-    set -- $(printf '%s' "$qss_cp" | tr -d ,)
-    if [ $# -eq 2 ]; then
-        qss_gx=$(($1 > 32 ? $1 - 32 : 0)); qss_gy=$(($2 > 32 ? $2 - 32 : 0))
-        qss_hx=$(($1 - qss_gx)); qss_hy=$(($2 - qss_gy))
-        [ "$qss_hx" -le 56 ] && [ "$qss_hy" -le 56 ] && qss_cg="$qss_gx,$qss_gy 64x64"
-    fi
-    [ -n "$qss_cg" ] && qss_sq cur0 || qss_cg=
-    if [ -n "$qss_cg" ] && [ "$qss_settle" = settle ]; then
-        qss_n=0
-        while [ "$qss_n" -lt 8 ]; do
-            qss_n=$((qss_n + 1))
-            sleep 0.03
-            qss_sq cur1 || break
-            cmp -s "$qss_dir/cur0.ppm" "$qss_dir/cur1.ppm" && break
-            mv -f "$qss_dir/cur1.ppm" "$qss_dir/cur0.ppm"
-        done
-        rm -f "$qss_dir/cur1.ppm"
-    fi
-    # Moving content (a video): the pixels at the hotspot change and two
-    # grabs can still match (the same video frame), which looked like the
-    # cursor leaving while it was still drawn. So moving content waits the
-    # fixed time, like a moving mouse.
-    if [ -n "$qss_cg" ]; then
-        sleep 0.08
-        qss_sq cur1 && ! cmp -s "$qss_dir/cur0.ppm" "$qss_dir/cur1.ppm" && qss_moved=1
-        rm -f "$qss_dir/cur1.ppm"
-    fi
-    qss_cursor_mark=$(mktemp "\${XDG_RUNTIME_DIR:-/tmp}/qsshot-cursor.XXXXXX") || qss_cursor_mark=
-    qss_cursor_set true || { rm -f "$qss_cursor_mark"; return 0; }
-    qss_ms; qss_t0=$qss_t
-    qss_cursor_hid=1
-    [ -z "$qss_cursor_mark" ] || setsid -f sh -c 'sleep 4; [ -e "$1" ] || exit 0; rm -f "$1"
-        [ "$(hyprctl keyword cursor:invisible false 2>/dev/null)" = ok ] || hyprctl eval "hl.config({cursor={invisible=false}})"' \
-        sh "$qss_cursor_mark" </dev/null >/dev/null 2>&1
-    if [ -z "$qss_cg" ]; then sleep 1.1; return 0; fi
-    qss_hot0=$(qss_hot "$qss_dir/cur0.ppm")
-    while :; do
-        qss_ms; qss_el=$((qss_t - qss_t0))
-        [ "$qss_el" -ge 1600 ] && break
-        [ "$(hyprctl cursorpos 2>/dev/null)" = "$qss_cp" ] || qss_moved=1
-        if [ -n "$qss_moved" ]; then
-            [ "$qss_el" -ge 1100 ] && break
-            sleep 0.05; continue
-        fi
-        qss_sq cur2 || { sleep 1.1; break; }
-        # The square's top 8 rows never hold the cursor (it reaches at most
-        # half its size above the hotspot, which sits 32 rows down): a
-        # change there since before the switch is moving content, which
-        # can also change the hotspot's pixels with the cursor still drawn
-        if [ "$qss_hy" -ge 32 ] && ! cmp -s -n 1549 "$qss_dir/cur0.ppm" "$qss_dir/cur2.ppm"; then
-            qss_moved=1; continue
-        fi
-        if [ "$(qss_hot "$qss_dir/cur2.ppm")" != "$qss_hot0" ]; then
-            cmp -s "$qss_dir/cur1.ppm" "$qss_dir/cur2.ppm" && break
-            [ "$qss_el" -ge 1100 ] && break
-        fi
-        mv -f "$qss_dir/cur2.ppm" "$qss_dir/cur1.ppm"
-        sleep 0.04
-    done
-    rm -f "$qss_dir/cur0.ppm" "$qss_dir/cur1.ppm" "$qss_dir/cur2.ppm"
-}
-qss_cursor_show() {
-    [ -n "$qss_cursor_hid" ] || return 0
-    qss_cursor_hid=
-    qss_cursor_set false
-    rm -f "$qss_cursor_mark"
-}
-`
+    // Cursor hiding (scripts/cursor.sh, shared with scripts/stills.sh):
+    // qss_cursor_hide [settle], qss_cursor_show
+    readonly property string cursorFns: ". " + shellEscape(scriptPath("cursor.sh")) + "\n"
+
+    function scriptPath(name) {
+        return decodeURIComponent(Qt.resolvedUrl("scripts/" + name).toString().replace(/^file:\/\//, ""));
+    }
 
     // Pipeline steps (see buildPipeline). Each takes an image index; the
     // image is "$qss_dir/<i>.png" and "$qss_dir/<i>.out" holds where it was
@@ -2165,7 +2061,7 @@ qss_linger() { if [ -n "$qss_shared_tmp" ]; then sleep 3; fi; }
             return;
         }
         const outs = Quickshell.screens.map((sc) => shellEscape(sc.name)).join(" ");
-        stillProcess.command = ["sh", "-c", root.cursorFns + `qss_mons=${shellEscape(monitorTable())}\nearly=${shellEscape(Quickshell.env("QSS_EARLY") || "")}\n` + root.stillCmd(outs)];
+        stillProcess.command = ["sh", "-c", `qss_mons=${shellEscape(monitorTable())}\nearly=${shellEscape(Quickshell.env("QSS_EARLY") || "")}\n` + root.stillCmd(outs)];
         stillProcess.running = true;
     }
 
@@ -2174,14 +2070,13 @@ qss_linger() { if [ -n "$qss_shared_tmp" ]; then sleep 3; fi; }
         return Quickshell.screens.map((sc) => `${sc.name} ${sc.x} ${sc.y} ${sc.width} ${sc.height}`).join("\n");
     }
 
-    // Grabs every output (c-, with the cursor), hides the cursor, grabs
-    // them again (n-), grabs a box around where the cursor was (112x112,
-    // inside its monitor) twice 60 ms apart, puts the cursor back, prints
-    // "DIR [X Y W H]": the box (patch.ppm, no cursor) only if both grabs of
-    // it are the same (still content). The c- stills usually come from the
-    // launcher, grabbed at the key press before Quickshell started ($early,
-    // QSS_EARLY: freeze first); else they are grabbed here. A detached
-    // cleaner deletes the stills once quickshell ($PPID) is gone.
+    // The stills (scripts/stills.sh: c- at the key press with the cursor,
+    // n- later without it, patch.ppm and its box in "result"). Usually the
+    // launcher started it the moment the key was pressed ($early,
+    // QSS_EARLY: freeze first), so it ran while Quickshell loaded and this
+    // only waits for it; else it runs here. Prints "DIR [X Y W H]" (the
+    // patch box). A detached cleaner deletes the stills once quickshell
+    // ($PPID) is gone.
     function stillCmd(outs) {
         return `
 r=\${XDG_RUNTIME_DIR:-/tmp}
@@ -2192,77 +2087,23 @@ d=
 case "\${early##*/}" in
     qsshot-still.*) [ -d "$early" ] && [ ! -L "$early" ] && [ -O "$early" ] && [ "\${early%/*}" = "$r" ] && d=$early && : > "$d/claimed" || d= ;;
 esac
+qss_keep=
+trap '[ -n "$qss_keep" ] || rm -rf "$d"' EXIT; trap 'exit 130' HUP INT TERM
 if [ -n "$d" ]; then
-    # Its grab runs alongside Quickshell's start; it is usually done
-    i=0; while [ ! -e "$d/early" ] && [ $i -lt 250 ]; do sleep 0.02; i=$((i + 1)); done
-    for o in ${outs}; do [ -s "$d/c-$o.ppm" ] || { rm -rf "$d"; d=; break; }; done
+    # Up to 1.6 s of cursor hiding, plus grabs
+    i=0; while [ ! -e "$d/done" ] && [ ! -e "$d/failed" ] && [ $i -lt 400 ]; do sleep 0.02; i=$((i + 1)); done
 fi
-qss_early=; [ -z "$d" ] || qss_early=1
-[ -n "$d" ] || d=$(mktemp -d "$r/qsshot-still.XXXXXX") || exit 1
-qss_dir=$d; qss_keep=
-trap 'qss_cursor_show; [ -n "$qss_keep" ] || rm -rf "$d"' EXIT; trap 'exit 130' HUP INT TERM
-box=; sbox=
-cs=\${HYPRCURSOR_SIZE:-\${XCURSOR_SIZE:-24}}
-case $cs in ''|*[!0-9]*) cs=24 ;; esac
-[ "$cs" -ge 8 ] && [ "$cs" -le 256 ] || cs=24
-if [ -n "$qss_early" ]; then set -- $(cat "$d/cursor" 2>/dev/null); else set -- $(hyprctl cursorpos 2>/dev/null | tr -d ,); fi
-if [ $# -eq 2 ]; then
-    cx=$1; cy=$2
-    while read -r n x y w h; do
-        [ -n "$n" ] && [ "$cx" -ge "$x" ] && [ "$cx" -lt $((x + w)) ] && [ "$cy" -ge "$y" ] && [ "$cy" -lt $((y + h)) ] || continue
-        x1=$((cx - 40 > x ? cx - 40 : x)); y1=$((cy - 40 > y ? cy - 40 : y))
-        x2=$((cx + 72 < x + w ? cx + 72 : x + w)); y2=$((cy + 72 < y + h ? cy + 72 : y + h))
-        box="$x1,$y1 $((x2 - x1))x$((y2 - y1))"
-        # The same box in the monitor's own still
-        bmon=$n; bcrop="$((x2 - x1))x$((y2 - y1))+$((x1 - x))+$((y1 - y))"; bw=$((x2 - x1)); bh=$((y2 - y1))
-        # Just the cursor (moving content): half its size up and left of
-        # the hotspot, its size + 2 down and right, so any shape fits
-        # (Bibata 24 arrow: -2..+16, -1..+21)
-        s1=$((cx - cs / 2 > x ? cx - cs / 2 : x)); t1=$((cy - cs / 2 > y ? cy - cs / 2 : y))
-        s2=$((cx + cs + 2 < x + w ? cx + cs + 2 : x + w)); t2=$((cy + cs + 2 < y + h ? cy + cs + 2 : y + h))
-        sbox="$s1 $t1 $((s2 - s1)) $((t2 - t1))"; scrop="$((s2 - s1))x$((t2 - t1))+$((s1 - x))+$((t1 - y))"
-    done <<EOF
-$qss_mons
-EOF
+if [ -z "$d" ] || [ ! -e "$d/done" ]; then
+    [ -z "$d" ] || rm -rf "$d"
+    d=$(mktemp -d "$r/qsshot-still.XXXXXX") || exit 1
+    printf '%s\n' "$qss_mons" > "$d/mons"
+    sh ${shellEscape(scriptPath("stills.sh"))} "$d"
 fi
-qss_grab() { p=; for o in ${outs}; do timeout 5 grim -t ppm -o "$o" "$d/$1-$o.ppm" & p="$p $!"; done; wait $p; }
-[ -n "$qss_early" ] || qss_grab c
-qss_cursor_hide
-qss_grab n
-moving=
-if [ -n "$box" ]; then
-    if timeout 2 grim -t ppm -g "$box" "$d/patch.ppm" && sleep 0.06 && timeout 2 grim -t ppm -g "$box" "$d/b2.ppm"; then
-        cmp -s "$d/patch.ppm" "$d/b2.ppm" || { moving=1; box=; }
-    else
-        box=
-    fi
-    rm -f "$d/b2.ppm"
-fi
-im=$(command -v magick || command -v convert) || { box=; moving=; }
-# Moving content (a video) under the cursor: keep the key-press frame and
-# cover just the cursor with the same spot of the n- still (later, so a
-# small square of the video may not line up)
-if [ -n "$moving" ] && [ -n "$sbox" ] && "$im" "$d/n-$bmon.ppm" -crop "$scrop" +repage "$d/patch.ppm" 2>/dev/null; then
-    box=$(printf '%s' "$sbox" | awk '{print $1 "," $2 " " $3 "x" $4}')
-fi
-# Still content: the patch covers the cursor seamlessly only if everything
-# that differs from the c- still (the cursor, a hover effect it ended) lies
-# inside the box: something reaching its edge (a highlighted row) would
-# show a seam, so then Hide uses the n- stills instead.
-if [ -n "$box" ] && [ -z "$moving" ]; then
-    [ -z "$box" ] || set -- $("$im" "(" "$d/c-$bmon.ppm" -crop "$bcrop" +repage ")" "$d/patch.ppm" -compose difference -composite \
-        -colorspace gray -threshold 0 -format '%@' info: 2>/dev/null | tr 'x+' '  ')
-    # %@ is WxH+X+Y of the differing pixels (no difference: the whole box or 0x0)
-    if [ -n "$box" ] && ! { [ $# -eq 4 ] && { [ "$1" -lt "$bw" ] || [ "$2" -lt "$bh" ]; } \
-        && [ "$3" -ge 1 ] && [ "$4" -ge 1 ] && [ $(($3 + $1)) -le $((bw - 1)) ] && [ $(($4 + $2)) -le $((bh - 1)) ]; }; then
-        box=
-    fi
-fi
-qss_cursor_show
+[ -e "$d/done" ] || exit 1
 for o in ${outs}; do [ -s "$d/c-$o.ppm" ] && [ -s "$d/n-$o.ppm" ] || exit 1; done
 # Quickshell kills its children on exit, so the cleaner runs detached
 setsid -f sh -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done; rm -rf "$2"' sh "$PPID" "$d" </dev/null >/dev/null 2>&1 && qss_keep=1
-echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
+echo "$d $(cat "$d/result" 2>/dev/null)"
 `;
     }
 

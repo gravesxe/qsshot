@@ -361,29 +361,6 @@ while [ $# -gt 0 ]; do
 done
 [ $# -eq 0 ] || die "unexpected argument '$1'"
 
-# Freeze first: grab every monitor now, before Quickshell starts (which
-# takes a moment), so content that changes (a video) is frozen as it was
-# at the key press. The overlay takes these stills over (QSS_EARLY, see
-# stillCmd in shell.qml) and grabs the rest itself. They have the cursor
-# in them (Hyprland draws it into every capture); the overlay covers it.
-# Not claimed within a minute (no overlay, a second instance, freeze off):
-# the folder is deleted.
-early_grab() {
-    command -v grim >/dev/null 2>&1 && command -v hyprctl >/dev/null 2>&1 && command -v setsid >/dev/null 2>&1 || return 0
-    r=${XDG_RUNTIME_DIR:-}
-    [ -n "$r" ] && [ -d "$r" ] || return 0
-    outs=$(hyprctl monitors 2>/dev/null | sed -n 's/^Monitor \([^ ]*\) (ID .*/\1/p') || return 0
-    [ -n "$outs" ] || return 0
-    d=$(mktemp -d "$r/qsshot-still.XXXXXX" 2>/dev/null) || return 0
-    hyprctl cursorpos 2>/dev/null | tr -d , > "$d/cursor" || :
-    # Detached: Quickshell would keep the finished grab as a zombie
-    setsid -f sh -c 'd=$1; shift; for o; do timeout 5 grim -t ppm -o "$o" "$d/c-$o.ppm" & done; wait; : > "$d/early"' \
-        sh "$d" $outs </dev/null >/dev/null 2>&1 || { rm -rf "$d"; return 0; }
-    setsid -f sh -c 'sleep 60; [ -e "$1/claimed" ] || rm -rf "$1"' sh "$d" </dev/null >/dev/null 2>&1 || :
-    export QSS_EARLY="$d"
-}
-[ "$dry_run" -eq 1 ] || early_grab
-
 # Find the directory that holds shell.qml.
 find_shell_dir() {
     self=$(readlink -f -- "$0" 2>/dev/null || printf '%s' "$0")
@@ -406,6 +383,50 @@ shell_dir=$(find_shell_dir) || {
     echo "$PROG: cannot find shell.qml. Set QSS_DIR to the folder that contains it." >&2
     exit 1
 }
+
+# Freeze first: grab every monitor now, before Quickshell starts (which
+# takes about half a second), so content that changes (a video) is frozen
+# as it was at the key press. scripts/stills.sh also hides the cursor and
+# grabs the clean stills meanwhile, so the overlay can show them as soon as
+# it is up (it takes them over: QSS_EARLY, see stillCmd in shell.qml).
+# Detached: Quickshell would keep it as a zombie, and kills its children.
+# Not claimed within a minute (no overlay, a second instance, freeze off):
+# the folder is deleted.
+# freeze = false (top-level key; the user's config wins over the defaults):
+# no stills, nothing to grab
+freeze_off() {
+    for f in "${XDG_CONFIG_HOME:-${HOME:-}/.config}/qsshot/config.toml" "$shell_dir/config.toml"; do
+        [ -r "$f" ] || continue
+        v=$(awk '/^[ \t]*\[/ { exit } /^[ \t]*freeze[ \t]*=/ { sub(/^[^=]*=[ \t]*/, ""); sub(/[ \t]*#.*/, ""); gsub(/"/, ""); print; exit }' "$f")
+        case $v in
+            false|0) return 0 ;;
+            true|1) return 1 ;;
+        esac
+    done
+    return 1
+}
+early_grab() {
+    freeze_off && return 0
+    command -v grim >/dev/null 2>&1 && command -v hyprctl >/dev/null 2>&1 && command -v setsid >/dev/null 2>&1 || return 0
+    [ -f "$shell_dir/scripts/stills.sh" ] || return 0
+    r=${XDG_RUNTIME_DIR:-}
+    [ -n "$r" ] && [ -d "$r" ] || return 0
+    d=$(mktemp -d "$r/qsshot-still.XXXXXX" 2>/dev/null) || return 0
+    hyprctl cursorpos 2>/dev/null | tr -d , > "$d/cursor" || :
+    # "NAME X Y W H" in layout coordinates (mode / scale, sides swapped
+    # when rotated)
+    hyprctl monitors 2>/dev/null | awk '
+        /^Monitor / { n = $2 }
+        /^[ \t]+[0-9]+x[0-9]+@/ { split($1, a, /[x@]/); w = a[1]; h = a[2]; split($3, b, "x"); x = b[1]; y = b[2] }
+        /^[ \t]+scale:/ { s = $2 }
+        /^[ \t]+transform:/ { if ($2 % 2 == 1) { t = w; w = h; h = t }; if (s <= 0) s = 1
+            printf "%s %d %d %d %d\n", n, x, y, int(w / s + 0.5), int(h / s + 0.5) }' > "$d/mons" || :
+    [ -s "$d/mons" ] || { rm -rf "$d"; return 0; }
+    setsid -f sh "$shell_dir/scripts/stills.sh" "$d" </dev/null >/dev/null 2>&1 || { rm -rf "$d"; return 0; }
+    setsid -f sh -c 'sleep 60; [ -e "$1/claimed" ] || rm -rf "$1"' sh "$d" </dev/null >/dev/null 2>&1 || :
+    export QSS_EARLY="$d"
+}
+[ "$dry_run" -eq 1 ] || early_grab
 
 # Quickshell goes by a few names across distros.
 qs=""

@@ -56,7 +56,7 @@ PanelWindow {
     property bool extraReady: true
     // Ready once there is something to show: the still's first frame, or as
     // soon as extraReady when not freezing
-    property bool isReady: extraReady && (!freeze || (useScreencopy ? screencopy.hasContent : stillWithImage.status === Image.Ready && stillCleanImage.status === Image.Ready && (!stillPatch || stillPatchImage.status === Image.Ready)))
+    property bool isReady: extraReady && (!freeze || (useScreencopy ? screencopy.hasContent : stillWithImage.status === Image.Ready && (root.showWith || stillCleanImage.status === Image.Ready) && (!stillPatch || stillPatchImage.status === Image.Ready)))
     property alias contentItem: root.contentItem
     // What shows as the frozen screen (the editor's blur boxes blur it), or
     // null when not freezing
@@ -98,7 +98,10 @@ PanelWindow {
     Image {
         id: stillCleanImage
 
-        source: root.freeze && root.stillClean ? "file://" + root.stillClean : ""
+        // Loaded only when shown (most of the time the patch covers the
+        // cursor on stillWith): one big image less to decode before the
+        // overlay can appear
+        source: root.freeze && root.stillClean && !root.showWith ? "file://" + root.stillClean : ""
         visible: root.freeze && !root.useScreencopy && !root.showWith
         asynchronous: true
         cache: false
