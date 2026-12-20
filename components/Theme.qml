@@ -84,6 +84,8 @@ Scope {
     // [region] minSize: smallest dragged region in pixels, 0 = no limit
     // [region] clickCapture: a click without a drag captures the monitor
     readonly property bool regionClickCapture: String(_get("regionClickCapture", false)) === "true"
+    // [region] sizeGradient: white/accent bands in the drag size label
+    readonly property bool regionSizeGradient: String(_get("regionSizeGradient", true)) !== "false"
     readonly property int regionMinSize: Math.max(0, Math.round(Number(_get("regionMinSize", 10))) || 0)
     readonly property bool saveRandomName: String(_get("saveRandomName", false)) === "true"
     // [search] engines: list of engine ids (see searchEngineList in shell.qml),

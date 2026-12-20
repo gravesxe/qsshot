@@ -34,6 +34,10 @@ Item {
 
     property real dimOpacity: 0.6
     property real borderRadius: 10
+    // Size label colour: pulses between white and this
+    property color labelAccent: "#88c0d0"
+    // false: plain white size label, no bands
+    property bool labelGradient: true
     property real outlineThickness: 2
     property url fragmentShader: Qt.resolvedUrl("../shaders/dimming.frag.qsb")
     // Shared RegionSelection (global coordinates), common to all monitors.
@@ -248,19 +252,43 @@ Item {
             // this monitor when the selection's top is on another one.
             return Math.max(10, Math.min(root.height - labelHeight - 10, root.selectionY + 10));
         }
-        width: labelText.implicitWidth + 16
-        height: labelText.implicitHeight + 8
-        radius: 6
-        color: Qt.rgba(0, 0, 0, 0.7)
+        width: labelText.implicitWidth + 24
+        height: labelText.implicitHeight + 12
+        radius: height / 2
+        color: Qt.rgba(0.08, 0.08, 0.1, 0.82)
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, 0.18)
 
+        // Text drawn white (the × dimmer), then recoloured by a shader:
+        // white and accent bands slide across the glyphs.
         Text {
             id: labelText
 
             anchors.centerIn: parent
-            text: `${Math.round(root.selectionWidth)} × ${Math.round(root.selectionHeight)}`
+            textFormat: Text.StyledText
+            text: `${Math.round(root.selectionWidth)} <font color="#70ffffff">×</font> ${Math.round(root.selectionHeight)}`
             color: "white"
-            font.pixelSize: 12
+            font.pixelSize: 14
+            font.weight: Font.Medium
             font.family: "monospace"
+            layer.enabled: root.labelGradient
+
+            layer.effect: ShaderEffect {
+                property color accent: root.labelAccent
+                property real phase: 0
+
+                fragmentShader: Qt.resolvedUrl("../shaders/textgradient.frag.qsb")
+
+                NumberAnimation on phase {
+                    running: dimLabel.visible && root.labelGradient
+                    loops: Animation.Infinite
+                    from: 0
+                    to: 1
+                    duration: 2400
+                }
+
+            }
+
         }
 
     }

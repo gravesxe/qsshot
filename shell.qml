@@ -2111,6 +2111,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 offsetX: overlay.modelData.x
                 offsetY: overlay.modelData.y
                 dimOpacity: overlay.themeRef.dimOpacity
+                labelAccent: overlay.themeRef.accent
+                labelGradient: theme.regionSizeGradient
                 borderRadius: overlay.themeRef.borderRadius
                 outlineThickness: overlay.themeRef.outlineThickness
                 onRegionSelected: (x, y, width, height) => {

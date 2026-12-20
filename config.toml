@@ -221,6 +221,9 @@ minSize = 10
 # of the ratio, centred). false: a click does nothing. Even when true, a click
 # does nothing while Share, Upload, Lens or OCR is on.
 clickCapture = false
+# The size shown above a region while you drag: true slides white and accent
+# colour bands through the numbers; false shows them plain white.
+sizeGradient = true
 
 [upscale]
 # Make small screenshots bigger and sharper with Upscayl's AI upscaler

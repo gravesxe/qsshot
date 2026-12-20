@@ -501,6 +501,16 @@ clickCapture = false
 
 A drag smaller than this in either direction captures nothing and clears the selection, so a shaky click can't make a tiny screenshot. A click with almost no movement does nothing, unless `clickCapture = true`: then it takes the whole monitor (still nothing if Share, Upload, Lens or OCR is on). These are config settings only: there is no button or flag.
 
+### Size label
+
+```toml
+[region]
+# true: white and accent colour bands slide through the size numbers
+sizeGradient = true
+```
+
+While you drag, the region's size (`1153 × 576`) shows above it. By default white and accent-coloured bands slide through the numbers. Set `sizeGradient = false` for plain white numbers. Config only: no button or flag.
+
 ### File type
 
 Every run starts with the type set in `config.toml` (JPG if you don't set one):
