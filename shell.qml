@@ -173,6 +173,18 @@ Scope {
         return e === "show" ? true : e === "hide" ? false : theme.cursor;
     }
     property string chosenCursor: ""
+    // Gradient in the region size label: HQF_SIZE_GRADIENT (--size-gradient
+    // on|off) > [region] sizeGradient
+    readonly property bool sizeGradient: {
+        const e = String(Quickshell.env("HQF_SIZE_GRADIENT") || "").trim().toLowerCase();
+        return e === "on" ? true : e === "off" ? false : theme.regionSizeGradient;
+    }
+    // Band speed: HQF_SIZE_GRADIENT_SPEED (--size-gradient-speed) >
+    // [region] sizeGradientSpeed; 1 = one cycle every 2.4 s
+    readonly property real sizeGradientSpeed: {
+        const e = Number(Quickshell.env("HQF_SIZE_GRADIENT_SPEED") || "");
+        return e > 0 ? e : theme.regionSizeGradientSpeed;
+    }
     readonly property bool showCursor: chosenCursor ? chosenCursor === "show" : configuredCursor
     // Random file name (saved file, the file on the clipboard, a kept path)
     // instead of screenshot-<date>. Default: HQF_NAME (--name) > [save]
@@ -2112,7 +2124,9 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 offsetY: overlay.modelData.y
                 dimOpacity: overlay.themeRef.dimOpacity
                 labelAccent: overlay.themeRef.accent
-                labelGradient: theme.regionSizeGradient
+                labelGradient: root.sizeGradient
+                labelColor: theme.regionSizeColor
+                labelGradientSpeed: root.sizeGradientSpeed
                 borderRadius: overlay.themeRef.borderRadius
                 outlineThickness: overlay.themeRef.outlineThickness
                 onRegionSelected: (x, y, width, height) => {

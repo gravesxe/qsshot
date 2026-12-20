@@ -88,6 +88,14 @@ Save:
                        minEdge, 800 px) or always. Default: [upscale]
                        mode in config.toml (off). X in the overlay
                        cycles it for that screenshot only
+      --size-gradient on|off
+                       Colour bands in the size shown while you drag a
+                       region. Default: [region] sizeGradient in
+                       config.toml (on)
+      --size-gradient-speed N
+                       How fast the bands move: 1 = one band every
+                       2.4 s, 2 = twice as fast. Default: [region]
+                       sizeGradientSpeed in config.toml (1)
 
 Other:
       --no-dmabuf      Set QS_DISABLE_DMABUF=1 (fixes a blank overlay on
@@ -117,10 +125,12 @@ esc/q to quit.
 
 Environment:
   HQF_MODE, HQF_ACTION, HQF_FORMAT, HQF_CLIPBOARD, HQF_METADATA, HQF_CURSOR,
-  HQF_ENGINES, HQF_NAME, HQF_EXPIRY, HQF_RATIO, HQF_UPSCALE
+  HQF_ENGINES, HQF_NAME, HQF_EXPIRY, HQF_RATIO, HQF_UPSCALE,
+  HQF_SIZE_GRADIENT, HQF_SIZE_GRADIENT_SPEED
                          Same as --mode, --action, --format, --clipboard,
                          --metadata, --cursor, --engines, --name, --expiry,
-                         --ratio and --upscale.
+                         --ratio, --upscale, --size-gradient and
+                         --size-gradient-speed.
                          Options win.
   HQF_DIR                Directory holding shell.qml, if it is somewhere odd.
 
@@ -140,6 +150,8 @@ format=""
 clipboard=""
 metadata=""
 cursor=""
+size_gradient=""
+size_gradient_speed=""
 engines=""
 name=""
 expiry=""
@@ -193,6 +205,24 @@ set_metadata() {
         strip|keep) metadata="$m" ;;
         *) die "bad metadata '$1' (use: strip or keep)" ;;
     esac
+}
+
+set_size_gradient() {
+    c=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+    case "$c" in
+        on|off) size_gradient="$c" ;;
+        *) die "bad size gradient '$1' (use: on or off)" ;;
+    esac
+}
+
+set_size_gradient_speed() {
+    # A positive number: digits with at most one dot, not zero
+    case "$1" in
+        ''|.|*[!0-9.]*|*.*.*) die "bad size gradient speed '$1' (use a number above 0, e.g. 0.5 or 2)" ;;
+    esac
+    awk -v v="$1" 'BEGIN { exit !(v + 0 > 0) }' ||
+        die "bad size gradient speed '$1' (use a number above 0, e.g. 0.5 or 2)"
+    size_gradient_speed="$1"
 }
 
 set_cursor() {
@@ -289,6 +319,10 @@ while [ $# -gt 0 ]; do
         --metadata=*) set_metadata "${1#*=}" ;;
         --cursor) need_value "$1" $#; set_cursor "$2"; shift ;;
         --cursor=*) set_cursor "${1#*=}" ;;
+        --size-gradient) need_value "$1" $#; set_size_gradient "$2"; shift ;;
+        --size-gradient=*) set_size_gradient "${1#*=}" ;;
+        --size-gradient-speed) need_value "$1" $#; set_size_gradient_speed "$2"; shift ;;
+        --size-gradient-speed=*) set_size_gradient_speed "${1#*=}" ;;
         --engines) need_value "$1" $#; set_engines "$2"; shift ;;
         --engines=*) set_engines "${1#*=}" ;;
         --name) need_value "$1" $#; set_name "$2"; shift ;;
@@ -352,6 +386,8 @@ fi
 [ -z "$expiry" ] || export HQF_EXPIRY="$expiry"
 [ -z "$ratio" ] || export HQF_RATIO="$ratio"
 [ -z "$upscale" ] || export HQF_UPSCALE="$upscale"
+[ -z "$size_gradient" ] || export HQF_SIZE_GRADIENT="$size_gradient"
+[ -z "$size_gradient_speed" ] || export HQF_SIZE_GRADIENT_SPEED="$size_gradient_speed"
 
 if [ "$dry_run" -eq 1 ]; then
     echo "HQF_MODE=${HQF_MODE:-}"
@@ -365,6 +401,8 @@ if [ "$dry_run" -eq 1 ]; then
     echo "HQF_EXPIRY=${HQF_EXPIRY:-}"
     echo "HQF_RATIO=${HQF_RATIO:-}"
     echo "HQF_UPSCALE=${HQF_UPSCALE:-}"
+    echo "HQF_SIZE_GRADIENT=${HQF_SIZE_GRADIENT:-}"
+    echo "HQF_SIZE_GRADIENT_SPEED=${HQF_SIZE_GRADIENT_SPEED:-}"
     echo "QS_DISABLE_DMABUF=${QS_DISABLE_DMABUF:-}"
     echo "run: ${qs:-quickshell} -p $shell_dir -n"
     exit 0

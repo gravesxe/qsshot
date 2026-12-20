@@ -86,6 +86,10 @@ Scope {
     readonly property bool regionClickCapture: String(_get("regionClickCapture", false)) === "true"
     // [region] sizeGradient: white/accent bands in the drag size label
     readonly property bool regionSizeGradient: String(_get("regionSizeGradient", true)) !== "false"
+    // [region] sizeGradientSpeed: band speed multiplier (1 = 2.4 s a cycle)
+    readonly property real regionSizeGradientSpeed: Number(_get("regionSizeGradientSpeed", 1)) > 0 ? Number(_get("regionSizeGradientSpeed", 1)) : 1
+    // [region] sizeColor: colour of the size numbers
+    readonly property color regionSizeColor: _get("regionSizeColor", "#ffffff")
     readonly property int regionMinSize: Math.max(0, Math.round(Number(_get("regionMinSize", 10))) || 0)
     readonly property bool saveRandomName: String(_get("saveRandomName", false)) === "true"
     // [search] engines: list of engine ids (see searchEngineList in shell.qml),

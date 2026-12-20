@@ -66,7 +66,7 @@ Every capture goes through the same steps:
 10. **Translate** (optional) opens the text in a translation site in your browser (see [Translate](#translate)).
 11. One notification lists what happened.
 
-A plain click in region mode does nothing by default. Set `[region] clickCapture = true` to make a click capture the whole monitor (see [Minimum size](#minimum-size)). Even then, with Share, Upload, Lens or OCR on, a click does nothing, so a stray click can't send the whole screen.
+In region mode the box grows from where you press, and shows (with its size) once you move 5 pixels. A plain click does nothing by default. Set `[region] clickCapture = true` to make a click capture the whole monitor (see [Minimum size](#minimum-size)). Even then, with Share, Upload, Lens or OCR on, a click does nothing, so a stray click can't send the whole screen.
 
 A dragged region smaller than `[region] minSize` (10 pixels) is dropped too (see [Minimum size](#minimum-size)).
 
@@ -278,7 +278,14 @@ programs.qsshot.settings = {
     optimise = true;
   };
 
-  region.ratio = "free";              # "free" or "W:H", e.g. "16:9" "9:16" "1:1" "1.91:1"
+  region = {
+    ratio = "free";                   # "free" or "W:H", e.g. "16:9" "9:16" "1:1" "1.91:1"
+    minSize = 10;                     # smallest drag in pixels, 0 = no limit
+    clickCapture = false;             # true: a click captures the whole monitor
+    sizeGradient = true;              # colour bands in the size label while you drag
+    sizeGradientSpeed = 1;            # 2 = twice as fast, 0.5 = half
+    sizeColor = "#ffffff";            # colour of the size numbers
+  };
 
   upscale = {
     mode = "off";                     # "off", "auto" or "always"
@@ -326,6 +333,8 @@ Save:
   --name WHAT          date (default) or random file name
   --upscale WHEN       AI upscale: off, auto (small images only) or always
   --cursor WHAT        hide (default) or show the mouse cursor
+  --size-gradient on|off  colour bands in the region size label
+  --size-gradient-speed N how fast the bands move (1 = default, 2 = twice as fast)
 
 Other:
   --no-dmabuf          fix a blank overlay on Nvidia Vulkan
@@ -473,7 +482,7 @@ How it works: Hyprland can draw the cursor into every capture, even when grim as
 
 The cursor blinks once, when qsshot opens, until Hyprland has really dropped it from captures: 0.2 to 0.7 seconds when the mouse and the screen around it are still, about 1.2 seconds when either moves (qsshot can't tell the cursor leaving from the picture changing, so it waits). The hypr-dynamic-cursors plugin makes it slower. qsshot opens that much later. If the cursor is already invisible, qsshot leaves it alone. If qsshot is killed while the cursor is hidden, the cursor comes back by itself after 4 seconds.
 
-On a scaled monitor, or if the grabs fail, qsshot captures the screen live as before, hiding the cursor for a moment (a second blink).
+On a scaled monitor, without ImageMagick, or if the grabs fail, qsshot captures the screen live as before, hiding the cursor for a moment (a second blink).
 
 A cursor that a game draws itself (Roblox, for example) is part of the window and always stays. With `freeze = false` there is no still: Show then keeps the live cursor (the crosshair, in region mode) and Hide removes it, with a blink when you capture.
 
@@ -505,11 +514,15 @@ A drag smaller than this in either direction captures nothing and clears the sel
 
 ```toml
 [region]
-# true: white and accent colour bands slide through the size numbers
+# true: sizeColor and accent colour bands slide through the size numbers
 sizeGradient = true
+# How fast the bands move: 1 = one band every 2.4 s, 2 = twice as fast
+sizeGradientSpeed = 1
+# Colour of the numbers
+sizeColor = "#ffffff"
 ```
 
-While you drag, the region's size (`1153 × 576`) shows above it. By default white and accent-coloured bands slide through the numbers. Set `sizeGradient = false` for plain white numbers. Config only: no button or flag.
+While you drag, the region's size (`1153 × 576`) shows above it. By default bands of `sizeColor` (white) and the accent colour slide through the numbers. Set `sizeGradient = false` for plain numbers in `sizeColor`. `--size-gradient off` (or `HQF_SIZE_GRADIENT=off`) turns the bands off for one run, `on` turns them on. `--size-gradient-speed 2` (or `HQF_SIZE_GRADIENT_SPEED=2`) sets the speed for one run.
 
 ### File type
 
@@ -787,6 +800,8 @@ Site and language are set in `config.toml` only. The text goes to the site in th
 - `HQF_EXPIRY`: `1h`, `12h`, `24h` or `72h`, same as `--expiry`
 - `HQF_RATIO`: `free` or `W:H`, same as `--ratio`
 - `HQF_UPSCALE`: `off`, `auto` or `always`, same as `--upscale`
+- `HQF_SIZE_GRADIENT`: `on` or `off`, same as `--size-gradient`
+- `HQF_SIZE_GRADIENT_SPEED`: a number above 0, same as `--size-gradient-speed`
 - `HQF_OCR_PROVIDER`, `HQF_OCR_MODEL`, `HQF_OCR_ENDPOINT`, `HQF_OCR_PROMPT`, `HQF_OCR_API_KEY_ENV`, `HQF_OCR_TIMEOUT`, `HQF_OCR_TIDY`: override the `[ocr]` settings in `config.toml`
 - `QS_DISABLE_DMABUF=1`: fixes a blank overlay on Nvidia Vulkan (see Troubleshooting)
 

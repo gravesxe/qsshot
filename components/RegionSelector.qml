@@ -36,8 +36,11 @@ Item {
     property real borderRadius: 10
     // Size label colour: pulses between white and this
     property color labelAccent: "#88c0d0"
-    // false: plain white size label, no bands
+    // false: plain size label in labelColor, no bands
     property bool labelGradient: true
+    property color labelColor: "white"
+    // Band speed: 1 = one cycle every 2.4 s
+    property real labelGradientSpeed: 1
     property real outlineThickness: 2
     property url fragmentShader: Qt.resolvedUrl("../shaders/dimming.frag.qsb")
     // Shared RegionSelection (global coordinates), common to all monitors.
@@ -259,21 +262,25 @@ Item {
         border.width: 1
         border.color: Qt.rgba(1, 1, 1, 0.18)
 
-        // Text drawn white (the × dimmer), then recoloured by a shader:
-        // white and accent bands slide across the glyphs.
+        // Text in labelColor (the × dimmer); with labelGradient a shader
+        // slides labelColor and accent bands across the glyphs.
         Text {
             id: labelText
 
             anchors.centerIn: parent
             textFormat: Text.StyledText
-            text: `${Math.round(root.selectionWidth)} <font color="#70ffffff">×</font> ${Math.round(root.selectionHeight)}`
-            color: "white"
+            // × in labelColor at 44% opacity (StyledText reads #AARRGGBB)
+            readonly property string dimHex: "#70" + [root.labelColor.r, root.labelColor.g, root.labelColor.b].map(v => Math.round(v * 255).toString(16).padStart(2, "0")).join("")
+
+            text: `${Math.round(root.selectionWidth)} <font color="${dimHex}">×</font> ${Math.round(root.selectionHeight)}`
+            color: root.labelColor
             font.pixelSize: 14
             font.weight: Font.Medium
             font.family: "monospace"
             layer.enabled: root.labelGradient
 
             layer.effect: ShaderEffect {
+                property color base: root.labelColor
                 property color accent: root.labelAccent
                 property real phase: 0
 
@@ -284,7 +291,7 @@ Item {
                     loops: Animation.Infinite
                     from: 0
                     to: 1
-                    duration: 2400
+                    duration: Math.max(100, Math.round(2400 / root.labelGradientSpeed))
                 }
 
             }

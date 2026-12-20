@@ -221,9 +221,16 @@ minSize = 10
 # of the ratio, centred). false: a click does nothing. Even when true, a click
 # does nothing while Share, Upload, Lens or OCR is on.
 clickCapture = false
-# The size shown above a region while you drag: true slides white and accent
-# colour bands through the numbers; false shows them plain white.
+# The size shown above a region while you drag: true slides sizeColor and
+# accent colour bands through the numbers; false shows them in sizeColor.
+# --size-gradient on|off sets it for one run.
 sizeGradient = true
+# How fast the bands move: 1 = one band every 2.4 s, 2 = twice as fast,
+# 0.5 = half as fast. --size-gradient-speed N sets it for one run.
+sizeGradientSpeed = 1
+# Colour of the size numbers (with the gradient: the colour between the
+# accent bands).
+sizeColor = "#ffffff"
 
 [upscale]
 # Make small screenshots bigger and sharper with Upscayl's AI upscaler
