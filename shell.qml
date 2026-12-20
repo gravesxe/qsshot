@@ -2107,7 +2107,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 // Lens/share send the capture away (and ocr replaces the clipboard):
                 // a stray click must not capture the whole monitor then
                 minSize: theme.regionMinSize
-                requireDrag: root.lensActive || root.shareActive || root.uploadActive || root.ocrActive
+                requireDrag: !theme.regionClickCapture || root.lensActive || root.shareActive || root.uploadActive || root.ocrActive
                 offsetX: overlay.modelData.x
                 offsetY: overlay.modelData.y
                 dimOpacity: overlay.themeRef.dimOpacity

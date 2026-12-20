@@ -57,7 +57,8 @@ Item {
     readonly property real mouseY: selection.pointerY - offsetY
     property alias pressed: mouseArea.pressed
     // When true, a tiny click (under 5px, no drag) is ignored instead of
-    // capturing the whole monitor.
+    // capturing the whole monitor (shell.qml: [region] clickCapture off, or
+    // an action that would send the capture away).
     property bool requireDrag: false
     // Smallest dragged region in pixels ([region] minSize)
     property int minSize: 10

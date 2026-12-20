@@ -209,14 +209,18 @@ optimise = true
 # Lock region drags to an aspect ratio: "free", or "W:H" such as "16:9",
 # "9:16", "1:1", "4:3", "21:9" (any numbers, e.g. "1.91:1"). The box is the
 # biggest of that ratio inside what you drag; a click without a drag takes
-# the biggest one centred on the monitor. Whole-number ratios are exact in
+# the biggest one centred on the monitor (only with clickCapture on). Whole-number ratios are exact in
 # pixels (at scale 1 and 2; a fractional scale can be off by a pixel).
 # The Ratio button (or shift + R) in the overlay changes it for that one screenshot.
 ratio = "free"
 # Smallest region you can drag, in pixels (both width and height). A smaller
 # drag captures nothing, so a shaky click can't make a tiny screenshot. A click
-# without a drag still takes the whole monitor. 0 turns the limit off.
+# without a drag does nothing unless clickCapture is on. 0 turns the limit off.
 minSize = 10
+# true: a click without a drag captures the whole monitor (or the biggest box
+# of the ratio, centred). false: a click does nothing. Even when true, a click
+# does nothing while Share, Upload, Lens or OCR is on.
+clickCapture = false
 
 [upscale]
 # Make small screenshots bigger and sharper with Upscayl's AI upscaler

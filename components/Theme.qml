@@ -82,6 +82,8 @@ Scope {
     // [region] ratio: "free" or "W:H" (normalised in shell.qml)
     readonly property string regionRatio: String(_get("regionRatio", "free"))
     // [region] minSize: smallest dragged region in pixels, 0 = no limit
+    // [region] clickCapture: a click without a drag captures the monitor
+    readonly property bool regionClickCapture: String(_get("regionClickCapture", false)) === "true"
     readonly property int regionMinSize: Math.max(0, Math.round(Number(_get("regionMinSize", 10))) || 0)
     readonly property bool saveRandomName: String(_get("saveRandomName", false)) === "true"
     // [search] engines: list of engine ids (see searchEngineList in shell.qml),
