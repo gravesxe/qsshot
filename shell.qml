@@ -111,6 +111,8 @@ Scope {
         "textFill": chosenEditStyle.textFill ?? theme.editTextBackground,
         "highlightLine": chosenEditStyle.highlightLine ?? theme.editHighlight === "line",
         "circleFill": chosenEditStyle.circleFill ?? theme.editCircle === "fill",
+        // Eraser: "stroke" (sweep), "box" or "circle" (drag a region)
+        "eraserShape": chosenEditStyle.eraserShape ?? theme.editEraser,
         // Sizes in pixels: line width, blur strength, font size, marker
         // diameter, highlight band height (the Size pill)
         "strokeSize": chosenEditStyle.strokeSize ?? theme.editWidth,
@@ -2853,6 +2855,12 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 onOpChanged: (i, op) => root.setEditOp(i, op)
                 onErased: (i) => {
                     root.editOps = root.editOps.filter((_, k) => k !== i);
+                    root.editSelected = -1;
+                    root.editGroup = [];
+                }
+                onErasedAll: (indices) => {
+                    root.pushEditHistory();
+                    root.editOps = root.editOps.filter((_, k) => indices.indexOf(k) === -1);
                     root.editSelected = -1;
                     root.editGroup = [];
                 }

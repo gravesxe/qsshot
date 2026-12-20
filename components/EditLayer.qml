@@ -84,6 +84,10 @@ Item {
     // (area coordinates, null when none)
     property var group: []
     property var band: null
+    // Box or Circle eraser: the region being dragged ({kind, l, t, r, b},
+    // area coordinates) and the shapes it touches, null when none
+    property var eraseRegion: null
+    readonly property var eraseHits: eraseRegion ? inEraseRegion(eraseRegion) : []
     // A drag outside the area can pick a new one (region mode, not window)
     property bool canReselect: true
     // Brush: smoothing passes (0 = off), and holding still at the end of a
@@ -112,6 +116,8 @@ Item {
     signal opChanged(int index, var op)
     // Eraser: shape `index` is gone (changeStarted came first, once a sweep)
     signal erased(int index)
+    // Box or Circle eraser: these shapes go (one undo step)
+    signal erasedAll(var indices)
     signal drawing(var op)
     signal drawn(var op)
     signal leave(bool keepBox)
@@ -146,7 +152,7 @@ Item {
 
     // Which shape the option pills are for: the tool's, or with Select the
     // picked shape's ("" = none)
-    readonly property string optsType: typing ? "text" : tool === "select" ? (group.length > 0 ? "group" : selectedOp ? selectedOp.t : "") : (["arrow", "line", "rect", "brush", "text", "marker", "highlight", "ellipse"].indexOf(tool) !== -1 ? tool : "")
+    readonly property string optsType: typing ? "text" : tool === "select" ? (group.length > 0 ? "group" : selectedOp ? selectedOp.t : "") : (["arrow", "line", "rect", "brush", "text", "marker", "highlight", "ellipse", "eraser"].indexOf(tool) !== -1 ? tool : "")
     // The options the pills show: the picked shape's, else the tool's
     readonly property var shownStyle: {
         if (typing)
@@ -454,6 +460,95 @@ Item {
             out.push(i);
         }
         return out;
+    }
+
+    // The drawn outline of a shape as segments [x1, y1, x2, y2] (an
+    // ellipse or a marker as a 48-sided polygon)
+    function outlineSegments(op) {
+        const segs = [];
+        const ring = (cx, cy, rx, ry) => {
+            const n = 48;
+            for (let k = 0; k < n; k++) {
+                const a0 = 2 * Math.PI * k / n, a1 = 2 * Math.PI * (k + 1) / n;
+                segs.push([cx + rx * Math.cos(a0), cy + ry * Math.sin(a0), cx + rx * Math.cos(a1), cy + ry * Math.sin(a1)]);
+            }
+        };
+        if (isSegment(op)) {
+            segs.push([op.x1, op.y1, op.x2, op.y2]);
+        } else if (op.t === "brush") {
+            const p = op.p;
+            for (let k = 0; k + 3 < p.length; k += 2)
+                segs.push([p[k], p[k + 1], p[k + 2], p[k + 3]]);
+            if (p.length === 2)
+                segs.push([p[0], p[1], p[0], p[1]]);
+        } else if (op.t === "marker") {
+            ring(op.x, op.y, op.d / 2, op.d / 2);
+        } else if (op.t === "ellipse") {
+            const b = bounds(op);
+            ring((b.l + b.r) / 2, (b.t + b.b) / 2, (b.r - b.l) / 2, (b.b - b.t) / 2);
+        } else {
+            const b = bounds(op);
+            segs.push([b.l, b.t, b.r, b.t], [b.r, b.t, b.r, b.b], [b.r, b.b, b.l, b.b], [b.l, b.b, b.l, b.t]);
+        }
+        return segs;
+    }
+
+    // Is (x, y) inside a shape that counts as solid (filled, blurred,
+    // highlight, text, marker)? Outlines only count by their line.
+    function insideSolid(op, x, y) {
+        if (op.t === "marker")
+            return Math.hypot(x - op.x, y - op.y) <= op.d / 2;
+        if (op.t === "ellipse") {
+            if (!op.f)
+                return false;
+            const b = bounds(op), rx = Math.max((b.r - b.l) / 2, 0.5), ry = Math.max((b.b - b.t) / 2, 0.5);
+            return Math.hypot((x - b.l - rx) / rx, (y - b.t - ry) / ry) <= 1;
+        }
+        if (op.t === "rect" && op.f || op.t === "highlight" || op.t === "text") {
+            const b = bounds(op);
+            return x >= b.l && x <= b.r && y >= b.t && y <= b.b;
+        }
+        return false;
+    }
+
+    // Distance from the segment to (0, 0), in a space scaled by 1/rx, 1/ry
+    function segmentToUnit(x1, y1, x2, y2, cx, cy, rx, ry) {
+        return distToSegment(0, 0, (x1 - cx) / rx, (y1 - cy) / ry, (x2 - cx) / rx, (y2 - cy) / ry);
+    }
+
+    // Shapes a Box or Circle eraser region touches: by their line (an
+    // outline box or circle only where the region reaches its edge), or
+    // anywhere on a solid shape. Indices from the top down.
+    function inEraseRegion(reg) {
+        const out = [];
+        const rx = Math.max((reg.r - reg.l) / 2, 0.5), ry = Math.max((reg.b - reg.t) / 2, 0.5);
+        const cx = reg.l + rx, cy = reg.t + ry;
+        for (let i = ops.length - 1; i >= 0; i--) {
+            const op = ops[i], w = (op.s || 0) / 2;
+            let hit = insideSolid(op, cx, cy);
+            const segs = hit ? [] : outlineSegments(op);
+            for (let k = 0; k < segs.length && !hit; k++) {
+                const g = segs[k];
+                if (reg.kind === "circle")
+                    hit = segmentToUnit(g[0], g[1], g[2], g[3], cx, cy, rx, ry) <= 1 + w / Math.min(rx, ry);
+                else
+                    hit = segmentInBox(g[0], g[1], g[2], g[3], { l: reg.l - w, t: reg.t - w, r: reg.r + w, b: reg.b + w });
+            }
+            if (hit)
+                out.push(i);
+        }
+        return out;
+    }
+
+    // The region a Box or Circle eraser drag covers (Shift: square, round)
+    function eraseRegionFor(x1, y1, x2, y2) {
+        let w = x2 - x1, h = y2 - y1;
+        if (editor.shiftHeld) {
+            const m = Math.max(Math.abs(w), Math.abs(h));
+            w = (w < 0 ? -1 : 1) * m;
+            h = (h < 0 ? -1 : 1) * m;
+        }
+        return { kind: editor.style.eraserShape === "circle" ? "circle" : "box", l: Math.min(x1, x1 + w), t: Math.min(y1, y1 + h), r: Math.max(x1, x1 + w), b: Math.max(y1, y1 + h) };
     }
 
     // Topmost shape whose line is within 7 px of (x, y), -1 if none.
@@ -983,6 +1078,8 @@ Item {
 
                 // The text being typed shows as its text field instead
                 visible: !(editor.typing && editor.typing.index === index)
+                // Faded: a Box or Circle eraser drag will remove it
+                opacity: editor.eraseHits.indexOf(index) !== -1 ? 0.3 : 1
                 fontFamily: editor.textFont
                 op: modelData
                 backdrop: editor.backdrop
@@ -1154,6 +1251,59 @@ Item {
 
     }
 
+    // A Box or Circle eraser's region
+    Item {
+        x: editor.ax
+        y: editor.ay
+        width: editor.aw
+        height: editor.ah
+        visible: editor.eraseRegion !== null && !editor.reselecting
+
+        Rectangle {
+            readonly property color accent: editor.theme ? editor.theme.accent : "#58a6ff"
+            readonly property var reg: editor.eraseRegion
+
+            visible: reg !== null && reg.kind === "box"
+            x: reg ? reg.l : 0
+            y: reg ? reg.t : 0
+            width: reg ? reg.r - reg.l : 0
+            height: reg ? reg.b - reg.t : 0
+            radius: 4
+            color: Qt.rgba(accent.r, accent.g, accent.b, 0.12)
+            border.color: accent
+            border.width: 1.5
+        }
+
+        Shape {
+            id: eraseRing
+
+            readonly property color accent: editor.theme ? editor.theme.accent : "#58a6ff"
+            readonly property var reg: editor.eraseRegion
+
+            visible: reg !== null && reg.kind === "circle"
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+
+            ShapePath {
+                strokeColor: eraseRing.accent
+                strokeWidth: 1.5
+                fillColor: Qt.rgba(eraseRing.accent.r, eraseRing.accent.g, eraseRing.accent.b, 0.12)
+
+                PathAngleArc {
+                    centerX: eraseRing.reg ? (eraseRing.reg.l + eraseRing.reg.r) / 2 : 0
+                    centerY: eraseRing.reg ? (eraseRing.reg.t + eraseRing.reg.b) / 2 : 0
+                    radiusX: eraseRing.reg ? Math.max(0.5, (eraseRing.reg.r - eraseRing.reg.l) / 2) : 0
+                    radiusY: eraseRing.reg ? Math.max(0.5, (eraseRing.reg.b - eraseRing.reg.t) / 2) : 0
+                    startAngle: 0
+                    sweepAngle: 360
+                }
+
+            }
+
+        }
+
+    }
+
     MouseArea {
         id: input
 
@@ -1242,7 +1392,7 @@ Item {
             if (editor.tool === "text")
                 return ins ? Qt.IBeamCursor : outside;
             if (editor.tool === "eraser")
-                return ins ? Qt.PointingHandCursor : outside;
+                return ins ? (editor.style.eraserShape === "stroke" ? Qt.PointingHandCursor : Qt.CrossCursor) : outside;
             if (editor.tool !== "select")
                 return ins ? Qt.CrossCursor : outside;
             if (action === "move" || action === "groupMove")
@@ -1323,6 +1473,12 @@ Item {
                     return ;
                 }
             }
+            if (editor.tool === "eraser" && inside(mouse.x, mouse.y) && editor.style.eraserShape !== "stroke") {
+                // Box or Circle: drag a region, what it touches goes on release
+                action = "eraseRegion";
+                editor.eraseRegion = editor.eraseRegionFor(sx, sy, sx, sy);
+                return ;
+            }
             if (editor.tool === "eraser" && inside(mouse.x, mouse.y)) {
                 action = "erase";
                 eraseTo(lx, ly);
@@ -1359,6 +1515,8 @@ Item {
                     editor.reselect("move", gx, gy);
             } else if (action === "erase") {
                 eraseTo(lx, ly);
+            } else if (action === "eraseRegion") {
+                editor.eraseRegion = editor.eraseRegionFor(sx, sy, lx, ly);
             } else if (action === "draw" && editor.tool === "brush" && straight) {
                 editor.drawing(editor.straightOp(pts[0], pts[1], lx, ly));
             } else if (action === "draw" && editor.tool === "brush") {
@@ -1399,6 +1557,17 @@ Item {
             editor.shiftHeld = (mouse.modifiers & Qt.ShiftModifier) !== 0;
             const was = action;
             action = "";
+            if (was === "eraseRegion") {
+                const r = editor.eraseRegionFor(sx, sy, mouse.x - editor.ax, mouse.y - editor.ay);
+                editor.eraseRegion = null;
+                // A click (under 3 px) erases nothing
+                if (r.r - r.l >= 3 || r.b - r.t >= 3) {
+                    const hits = editor.inEraseRegion(r);
+                    if (hits.length > 0)
+                        editor.erasedAll(hits);
+                }
+                return ;
+            }
             if (was === "band") {
                 const r = editor.band;
                 editor.band = null;
@@ -1438,6 +1607,7 @@ Item {
         }
         onCanceled: {
             editor.band = null;
+            editor.eraseRegion = null;
             if (action === "outside" && editor.reselecting)
                 editor.reselect("cancel", 0, 0);
             holdTimer.stop();
@@ -1722,6 +1892,7 @@ Item {
             // Dimmed, not hidden, for a blur box: the row never shifts
             OptionPill {
                 theme: editor.theme
+                visible: editor.optsType !== "eraser"
                 enabled: editor.colourShown
                 label: "Colour"
                 swatch: editor.shownStyle.colour
@@ -1796,6 +1967,22 @@ Item {
                 tip: "Blur what is under the box instead of drawing it."
                 selected: editor.shownStyle.boxStyle === "blur"
                 onClicked: editor.styleEdited("boxStyle", selected ? "outline" : "blur", true)
+            }
+
+            // Eraser: what a drag removes
+            Repeater {
+                model: editor.optsType === "eraser" ? [["stroke", "Stroke", "Sweep over shapes: each one you touch goes."], ["box", "Box", "Drag a box: every shape it touches goes when you let go."], ["circle", "Circle", "Drag a circle (shift: round): every shape it touches goes when you let go."]] : []
+
+                delegate: OptionPill {
+                    required property var modelData
+
+                    theme: editor.theme
+                    label: modelData[1]
+                    tip: modelData[2]
+                    selected: editor.shownStyle.eraserShape === modelData[0]
+                    onClicked: editor.styleEdited("eraserShape", modelData[0], true)
+                }
+
             }
 
             // Last, so the row doesn't shift when it comes and goes
