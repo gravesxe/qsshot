@@ -2377,6 +2377,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 // The picker is up on one monitor: no new selection on the others
                 enabled: !root.picking
                 showGuides: !root.editing
+                holdLabel: root.editing
                 anchors.fill: parent
                 selection: regionSelection
                 // Lens/share send the capture away (and ocr replaces the clipboard):
@@ -2437,6 +2438,7 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 canRedo: root.editFuture.length > 0
                 // Keep the toolbar clear of the bar and the pill row
                 bottomReserve: segmentedControl.visible ? segmentedControl.anchors.bottomMargin + segmentedControl.height + 56 : 0
+                labelSpace: regionSelector.labelSpace
                 style: root.editStyle
                 strokeWidth: overlay.themeRef.editWidth
                 radius: overlay.themeRef.editRadius

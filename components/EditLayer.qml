@@ -57,6 +57,9 @@ Item {
     property int selected: -1
     // Space at the bottom of the monitor the toolbar must leave free (the bar)
     property real bottomReserve: 0
+    // Space above the area taken by the size label (RegionSelector), which
+    // the toolbar must not cover when it goes above the area
+    property real labelSpace: 0
     readonly property var selectedOp: selected >= 0 && selected < ops.length ? ops[selected] : null
 
     signal picked(int index)
@@ -662,7 +665,7 @@ Item {
             const below = editor.ay + editor.ah + gap;
             if (below + groupHeight <= editor.height - editor.bottomReserve - 10)
                 return below;
-            const above = editor.ay - gap - groupHeight;
+            const above = editor.ay - editor.labelSpace - gap - groupHeight;
             if (above >= 10)
                 return above;
             return Math.max(10, Math.min(editor.height - editor.bottomReserve - groupHeight - 10, editor.ay + editor.ah - groupHeight - gap));
@@ -677,6 +680,7 @@ Item {
             ToolButton {
                 theme: editor.theme
                 label: "Select"
+                icon: "edit-select"
                 key: "V"
                 tip: "Drag a shape to move it, or its handles to resize it. Delete removes it."
                 selected: editor.tool === "select"
@@ -686,6 +690,7 @@ Item {
             ToolButton {
                 theme: editor.theme
                 label: "Arrow"
+                icon: "edit-arrow"
                 key: "A"
                 tip: "Drag inside the area to draw an arrow."
                 selected: editor.tool === "arrow"
@@ -695,6 +700,7 @@ Item {
             ToolButton {
                 theme: editor.theme
                 label: "Box"
+                icon: "edit-box"
                 key: "R"
                 tip: "Drag inside the area to draw a box."
                 selected: editor.tool === "rect"
@@ -704,6 +710,8 @@ Item {
             ToolButton {
                 theme: editor.theme
                 label: "Undo"
+                icon: "edit-undo"
+                iconOnly: true
                 key: "Ctrl+Z"
                 tip: "Remove the last shape."
                 enabled: editor.canUndo
@@ -713,6 +721,8 @@ Item {
             ToolButton {
                 theme: editor.theme
                 label: "Redo"
+                icon: "edit-redo"
+                iconOnly: true
                 key: "Ctrl+Shift+Z"
                 tip: "Bring back the last removed shape."
                 enabled: editor.canRedo
@@ -722,6 +732,7 @@ Item {
             ToolButton {
                 theme: editor.theme
                 label: "Done"
+                icon: "edit-done"
                 key: "Enter"
                 tip: "Capture the area with the shapes. Drag outside it to pick a new area, Escape to drop it."
                 accent: true
@@ -928,6 +939,11 @@ Item {
         id: btn
 
         property string label: ""
+        // assets/icons/<icon>.svg (drawn white: colorization keeps its
+        // brightness), tinted like the text
+        property string icon: ""
+        // Just the icon (the tip still names it)
+        property bool iconOnly: false
         property string key: ""
         property string tip: ""
         property bool selected: false
@@ -937,7 +953,9 @@ Item {
 
         signal clicked()
 
-        width: text.implicitWidth + 28
+        readonly property color fg: btn.theme ? ((btn.selected || btn.accent) ? btn.theme.accentText : btn.theme.barText) : "white"
+
+        width: iconOnly ? height : content.implicitWidth + 28
         height: 32
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         radius: height / 2
@@ -950,15 +968,48 @@ Item {
             return ma.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent";
         }
 
-        Text {
-            id: text
+        Row {
+            id: content
 
             anchors.centerIn: parent
-            text: btn.label
-            color: btn.theme ? ((btn.selected || btn.accent) ? btn.theme.accentText : btn.theme.barText) : "white"
-            font.pixelSize: 13
-            // One weight for all: picking a tool never shifts the bar
-            font.weight: Font.DemiBold
+            spacing: 6
+
+            Item {
+                visible: btn.icon !== ""
+                width: 16
+                height: 16
+                anchors.verticalCenter: parent.verticalCenter
+
+                Image {
+                    id: iconImage
+
+                    anchors.fill: parent
+                    source: btn.icon ? Qt.resolvedUrl("../assets/icons/" + btn.icon + ".svg") : ""
+                    sourceSize: Qt.size(32, 32)
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                    visible: false
+                }
+
+                MultiEffect {
+                    anchors.fill: iconImage
+                    source: iconImage
+                    colorization: 1
+                    colorizationColor: btn.fg
+                }
+
+            }
+
+            Text {
+                visible: !btn.iconOnly
+                anchors.verticalCenter: parent.verticalCenter
+                text: btn.label
+                color: btn.fg
+                font.pixelSize: 13
+                // One weight for all: picking a tool never shifts the bar
+                font.weight: Font.DemiBold
+            }
+
         }
 
         MouseArea {

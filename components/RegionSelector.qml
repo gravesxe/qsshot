@@ -73,6 +73,12 @@ Item {
     property int minSize: 20
     // false: no crosshair (the built-in editor is drawing on the box)
     property bool showGuides: true
+    // The built-in editor holds the box: the size label stays, above it, on
+    // the monitor holding the box's centre
+    property bool holdLabel: false
+    readonly property bool holdsCentre: selectionX + selectionWidth / 2 >= 0 && selectionX + selectionWidth / 2 < width && selectionY + selectionHeight / 2 >= 0 && selectionY + selectionHeight / 2 < height
+    // Room the held label takes above the box (0 when it isn't there)
+    readonly property real labelSpace: holdLabel && dimLabel.visible && dimLabel.y < selectionY ? selectionY - dimLabel.y : 0
 
     // Local coordinates on this monitor (full-monitor fallback, or a drag
     // that stayed inside this monitor).
@@ -243,7 +249,7 @@ Item {
 
         // Only the monitor the pointer is on shows the size label, and only
         // once the box is big enough to be captured (same limit as minSize).
-        visible: root.dragging && !root.canceled && root.selectionWidth >= Math.max(1, root.minSize) && root.selectionHeight >= Math.max(1, root.minSize) && root.hasCursor
+        visible: root.holdLabel ? root.holdsCentre && root.selectionWidth > 0 : root.dragging && !root.canceled && root.selectionWidth >= Math.max(1, root.minSize) && root.selectionHeight >= Math.max(1, root.minSize) && root.hasCursor
         z: 4
         x: Math.max(10, Math.min(root.width - width - 10, root.selectionX + root.selectionWidth / 2 - width / 2))
         y: {
@@ -251,7 +257,8 @@ Item {
             if (root.selectionY - labelHeight - 10 > 10)
                 return root.selectionY - labelHeight - 10;
 
-            if (root.selectionY + root.selectionHeight + labelHeight + 10 < root.height - 10)
+            // Held: below the box is the editor's toolbar
+            if (!root.holdLabel && root.selectionY + root.selectionHeight + labelHeight + 10 < root.height - 10)
                 return root.selectionY + root.selectionHeight + 10;
 
             // Fallback to inside top if no space above or below; keep it on

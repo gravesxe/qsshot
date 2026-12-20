@@ -79,7 +79,7 @@ gradia is used only for Edit on its own (or with `shift + a`). It starts detache
 
 With Edit on, the area you pick stays on screen instead of being captured. This works for a region, a window, `s` (the monitor) and `a` (all monitors).
 
-- Drag inside the area to draw. **Arrow** (`a`) and **Box** (`r` or `b`) are on the toolbar under the area.
+- Drag inside the area to draw. **Arrow** (`a`) and **Box** (`r` or `b`) are on the toolbar under the area. Its size ("701 × 450") stays above the area while you draw.
 - **Select** (`v`): drag a shape to move it, or drag one of its handles to resize it (an arrow's ends, a box's corners and sides). `delete` removes the picked shape. A shape is picked by its line, so you can reach shapes inside a box. Shapes stay separate until the capture.
 - Smaller pills under the toolbar change how the tool draws: **Colour**, **Round** (rounded corners), and **Open** (the arrow head as two lines) for Arrow, or **Fill** and **Blur** for Box. A blur box blurs the screenshot under it instead of drawing lines, and covers shapes drawn before it. With Select, the pills show and change the picked shape.
 - **Colour** opens a panel: the palette, a colour square, hue and opacity sliders, and a hex code (`#rrggbb` or `#rrggbbaa`; `enter` applies it and closes the panel, `esc` closes it).
