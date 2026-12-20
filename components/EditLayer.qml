@@ -752,6 +752,42 @@ Item {
             };
         }
 
+        // Same as open_head (and open_head_path) in scripts/edit.rs: two arms
+        // 3 x width + 8 long along the arrow (at most half of it), 37 degrees
+        // either side, the tip set back so the stroke ends at (x2, y2);
+        // rounded, the tip is a curve cut a fifth of an arm. The SVG path and
+        // where the shaft stops, null for an arrow under 1 px.
+        function openHead(x1, y1, x2, y2, w, round) {
+            const dx = x2 - x1, dy = y2 - y1;
+            const len = Math.hypot(dx, dy);
+            if (len < 1)
+                return null;
+            const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
+            const cos = 0.8, sin = 0.6;
+            const head = Math.min(w * 3 + 8, len * 0.5);
+            const arm = head / cos;
+            const cut = round ? arm * 0.2 : 0;
+            const back = round ? w / 2 - cut * cos / 2 : w / (2 * sin);
+            const tx = x2 - ux * back, ty = y2 - uy * back;
+            const side = (k) => Qt.point(tx - ux * head + nx * k * head * 0.75, ty - uy * head + ny * k * head * 0.75);
+            const l = side(1), r = side(-1);
+            const f = (v) => v.toFixed(2);
+            let d = `M ${f(l.x)} ${f(l.y)}`;
+            if (cut > 0) {
+                const toward = (o) => {
+                    const dd = Math.hypot(o.x - tx, o.y - ty);
+                    return dd > 0 ? Qt.point(tx + (o.x - tx) * cut / dd, ty + (o.y - ty) * cut / dd) : Qt.point(tx, ty);
+                };
+                const a = toward(l), b = toward(r);
+                d += ` L ${f(a.x)} ${f(a.y)} Q ${f(tx)} ${f(ty)} ${f(b.x)} ${f(b.y)}`;
+            } else {
+                d += ` L ${f(tx)} ${f(ty)}`;
+            }
+            d += ` L ${f(r.x)} ${f(r.y)}`;
+            const mid = cut * cos / 2;
+            return { "path": d, "shaftEnd": Qt.point(tx - ux * mid, ty - uy * mid) };
+        }
+
         // Same as rounded_polygon in scripts/edit.rs: each corner cut `cut`
         // along its edges (at most half an edge), joined by a curve through it
         function roundedPath(pts, cut) {
@@ -804,6 +840,7 @@ Item {
         readonly property bool isBlur: isRect && op.f === "blur"
         readonly property bool rounded: op !== null && !!op.r
         readonly property var geo: isArrow ? shape.arrowGeometry(op.x1, op.y1, op.x2, op.y2, op.s) : null
+        readonly property var openGeo: isOpen ? shape.openHead(op.x1, op.y1, op.x2, op.y2, op.s, rounded) : null
         readonly property color col: op ? shape.qcolor(op.c) : "transparent"
         readonly property real sw: op && op.s !== undefined ? op.s : 0
         // A box's edges, whatever way it was dragged
@@ -831,7 +868,7 @@ Item {
                 capStyle: ShapePath.RoundCap
 
                 PathPolyline {
-                    path: shape.geo ? [shape.geo.start, shape.isOpen ? shape.geo.head[0] : shape.geo.shaftEnd] : []
+                    path: shape.geo ? [shape.geo.start, shape.openGeo ? shape.openGeo.shaftEnd : shape.geo.shaftEnd] : []
                 }
 
             }
@@ -850,14 +887,14 @@ Item {
 
             // Open arrow head: two lines from the tip
             ShapePath {
-                strokeColor: shape.isOpen && shape.geo ? shape.col : "transparent"
+                strokeColor: shape.openGeo ? shape.col : "transparent"
                 strokeWidth: shape.sw
                 fillColor: "transparent"
                 joinStyle: shape.rounded ? ShapePath.RoundJoin : ShapePath.MiterJoin
                 capStyle: shape.rounded ? ShapePath.RoundCap : ShapePath.FlatCap
 
-                PathPolyline {
-                    path: shape.isOpen && shape.geo ? [shape.geo.head[1], shape.geo.head[0], shape.geo.head[2]] : []
+                PathSvg {
+                    path: shape.openGeo ? shape.openGeo.path : ""
                 }
 
             }

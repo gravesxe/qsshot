@@ -283,6 +283,56 @@ fn arrow_geometry(x1: f32, y1: f32, x2: f32, y2: f32, width: f32) -> Option<([Pt
     ))
 }
 
+/// An open arrow head: two arms from the tip, 3 x width + 8 long along
+/// the arrow (at most half of it), at 37 degrees either side (tan = 0.75).
+/// The tip is set back so the stroke's outer edge ends at (x2, y2), like a
+/// filled head's point. Rounded, the tip is a curve cut a fifth of an arm
+/// along each one. Returns the arms' ends and the tip (left, tip, right),
+/// the cut (0 = sharp) and where the shaft stops (the curve's middle).
+/// Same as `openHead` in EditLayer.qml.
+fn open_head(x1: f32, y1: f32, x2: f32, y2: f32, width: f32, round: bool) -> Option<([Pt; 3], f32, Pt)> {
+    let (dx, dy) = (x2 - x1, y2 - y1);
+    let len = dx.hypot(dy);
+    if len < 1.0 {
+        return None;
+    }
+    let (ux, uy) = (dx / len, dy / len);
+    let (nx, ny) = (-uy, ux);
+    let (cos, sin) = (0.8, 0.6);
+    let head = (width * 3.0 + 8.0).min(len * 0.5);
+    let arm = head / cos;
+    let cut = if round { arm * 0.2 } else { 0.0 };
+    // Round: the curve's middle sits w/2 behind the end (the round cap
+    // reaches it), and the curve's middle is cut * cos / 2 behind the tip.
+    // Sharp: a miter reaches w / (2 sin) past the tip.
+    let back = if round { width / 2.0 - cut * cos / 2.0 } else { width / (2.0 * sin) };
+    let tip = (x2 - ux * back, y2 - uy * back);
+    let side = |s: f32| (tip.0 - ux * head + nx * s * head * 0.75, tip.1 - uy * head + ny * s * head * 0.75);
+    let mid = cut * cos / 2.0;
+    Some(([side(1.0), tip, side(-1.0)], cut, (tip.0 - ux * mid, tip.1 - uy * mid)))
+}
+
+/// The open head's path: left arm, the tip (a quadratic curve when cut),
+/// right arm.
+fn open_head_path(pts: &[Pt; 3], cut: f32) -> Option<Path> {
+    let [l, v, r] = *pts;
+    let mut pb = PathBuilder::new();
+    pb.move_to(l.0, l.1);
+    if cut > 0.0 {
+        let toward = |o: Pt| {
+            let d = (o.0 - v.0).hypot(o.1 - v.1);
+            if d > 0.0 { (v.0 + (o.0 - v.0) * cut / d, v.1 + (o.1 - v.1) * cut / d) } else { v }
+        };
+        let (a, b) = (toward(l), toward(r));
+        pb.line_to(a.0, a.1);
+        pb.quad_to(v.0, v.1, b.0, b.1);
+    } else {
+        pb.line_to(v.0, v.1);
+    }
+    pb.line_to(r.0, r.1);
+    pb.finish()
+}
+
 /// A polygon with its corners rounded off: each corner is cut `cut` along
 /// both of its edges (at most half of either edge) and joined with a
 /// quadratic curve through the corner. Same as `roundedPath` in
@@ -518,30 +568,28 @@ fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
         match *op {
             Op::Arrow { x1, y1, x2, y2, color, width, round, open } => {
                 let w = width * sw;
-                let Some((shaft, head)) = arrow_geometry(x1 * sx, y1 * sy, x2 * sx, y2 * sy, w) else {
+                let (ax1, ay1, ax2, ay2) = (x1 * sx, y1 * sy, x2 * sx, y2 * sy);
+                let Some((shaft, head)) = arrow_geometry(ax1, ay1, ax2, ay2, w) else {
                     continue;
                 };
                 let [tip, left, right] = head;
+                // An open head is two lines: the shaft runs to its tip
+                let open_geo = if open { open_head(ax1, ay1, ax2, ay2, w, round) } else { None };
+                let end = open_geo.map_or(shaft[1], |g| g.2);
                 let mut pb = PathBuilder::new();
                 pb.move_to(shaft[0].0, shaft[0].1);
-                // An open head is two lines: the shaft runs to the tip
-                let end = if open { tip } else { shaft[1] };
                 pb.line_to(end.0, end.1);
                 let stroke = Stroke { width: w, line_cap: LineCap::Round, ..Stroke::default() };
                 if let Some(path) = pb.finish() {
                     pixmap.stroke_path(&path, &paint(color), &stroke, t, None);
                 }
-                if open {
-                    let mut pb = PathBuilder::new();
-                    pb.move_to(left.0, left.1);
-                    pb.line_to(tip.0, tip.1);
-                    pb.line_to(right.0, right.1);
+                if let Some((pts, cut, _)) = open_geo {
                     let stroke = if round {
                         Stroke { width: w, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() }
                     } else {
                         Stroke { width: w, line_cap: LineCap::Butt, line_join: LineJoin::Miter, ..Stroke::default() }
                     };
-                    if let Some(path) = pb.finish() {
+                    if let Some(path) = open_head_path(&pts, cut) {
                         pixmap.stroke_path(&path, &paint(color), &stroke, t, None);
                     }
                 } else {
@@ -726,6 +774,25 @@ mod tests {
     }
 
     #[test]
+    fn open_head_ends_at_the_arrow_end() {
+        // Rightward arrow, width 10: head 3 x 10 + 8 = 38 long
+        let (pts, cut, shaft) = open_head(0.0, 50.0, 200.0, 50.0, 10.0, true).unwrap();
+        // Round: the curve's middle (the shaft's end) is half a width short
+        assert!((shaft.0 + 5.0 - 200.0).abs() < 1e-3 && (shaft.1 - 50.0).abs() < 1e-3);
+        assert!((cut - 38.0 / 0.8 * 0.2).abs() < 1e-3);
+        // Arms 38 back along the arrow, 0.75 x 38 out either side
+        assert!((pts[1].0 - pts[0].0 - 38.0).abs() < 1e-3 && (pts[0].1 - 50.0 - 28.5).abs() < 1e-3);
+        assert!((pts[2].1 - 50.0 + 28.5).abs() < 1e-3);
+        // Sharp: the miter point (w / (2 sin) past the tip) is the end
+        let (pts, cut, shaft) = open_head(0.0, 50.0, 200.0, 50.0, 10.0, false).unwrap();
+        assert!(cut == 0.0 && (pts[1].0 + 10.0 / 1.2 - 200.0).abs() < 1e-3 && shaft == pts[1]);
+        // Short arrow: the head is at most half of it
+        let (pts, _, _) = open_head(0.0, 0.0, 20.0, 0.0, 10.0, false).unwrap();
+        assert!((pts[1].0 - pts[0].0 - 10.0).abs() < 1e-3);
+        assert!(open_head(0.0, 0.0, 0.5, 0.0, 4.0, true).is_none());
+    }
+
+    #[test]
     fn rect_outline_only() {
         let mut p = blank(100, 100);
         let doc = parse_doc(r##"{"w":100,"h":100,"ops":[{"t":"rect","x":20,"y":20,"w":60,"h":40,"c":"#ff0000","s":4}]}"##).unwrap();
@@ -835,9 +902,10 @@ mod tests {
     fn arrow_open_head() {
         let p = drawn(200, 100, r##"{"w":200,"h":100,"ops":[{"t":"arrow","x1":20,"y1":50,"x2":180,"y2":50,"c":"#ff0000","s":4,"o":true}]}"##);
         assert_eq!(rgb(&p, 100, 50), RED); // shaft
-        assert_eq!(rgb(&p, 179, 50), RED); // runs to the tip
+        assert_eq!(rgb(&p, 177, 50), RED); // runs to the tip
+        assert_eq!(rgb(&p, 181, 50), WHITE); // the miter point stops at the end
         assert_eq!(rgb(&p, 165, 46), WHITE); // inside the V: no fill
-        assert_eq!(rgb(&p, 158, 39), RED); // the upper line, near its end
+        assert_eq!(rgb(&p, 158, 36), RED); // the upper line, near its end
     }
 
     #[test]
