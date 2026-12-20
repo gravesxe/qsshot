@@ -110,10 +110,19 @@ Scope {
         "boxStyle": chosenEditStyle.boxStyle ?? theme.editBox,
         "textFill": chosenEditStyle.textFill ?? theme.editTextBackground,
         "highlightLine": chosenEditStyle.highlightLine ?? theme.editHighlight === "line",
-        "circleFill": chosenEditStyle.circleFill ?? theme.editCircle === "fill"
+        "circleFill": chosenEditStyle.circleFill ?? theme.editCircle === "fill",
+        // Sizes in pixels: line width, blur strength, font size, marker
+        // diameter, highlight band height (the Size pill)
+        "strokeSize": chosenEditStyle.strokeSize ?? theme.editWidth,
+        "blurSize": chosenEditStyle.blurSize ?? theme.editBlur,
+        "textSize": chosenEditStyle.textSize ?? theme.editTextSize,
+        "markerSize": chosenEditStyle.markerSize ?? theme.editMarkerSize,
+        "highlightSize": chosenEditStyle.highlightSize ?? theme.editHighlightHeight
     })
     // The colour panel under the editor's toolbar is open
     property bool editColourOpen: false
+    // The size panel under the editor's toolbar is open
+    property bool editSizeOpen: false
     // Edit turned off, or another mode picked, while editing: drop the area
     onEditActiveChanged: {
         if (!editActive && editing)
@@ -939,6 +948,7 @@ Scope {
         root.editTypingOp = null;
         root.editing = false;
         root.editColourOpen = false;
+        root.editSizeOpen = false;
         root.editOps = [];
         root.editPast = [];
         root.editFuture = [];
@@ -963,6 +973,7 @@ Scope {
                 return ;
             root.commitTyping();
             root.editColourOpen = false;
+            root.editSizeOpen = false;
             root.editReselecting = true;
             s.begin(x, y);
         } else if (phase === "move") {
@@ -988,6 +999,7 @@ Scope {
         root.editCurrent = null;
         root.editing = false;
         root.editColourOpen = false;
+        root.editSizeOpen = false;
         root.editConfirmed = true;
         saveScreenshot(a.lx, a.ly, a.w, a.h, a.screen);
     }
@@ -1048,7 +1060,8 @@ Scope {
     }
 
     // A style pill or the colour panel changed `key` (colour, arrowRound, lineRound, brushRound,
-    // arrowOpen, boxRound, boxStyle): new shapes get it, and so does the
+    // arrowOpen, boxRound, boxStyle, strokeSize, blurSize, textSize,
+    // markerSize, highlightSize): new shapes get it, and so does the
     // shape picked with Select. newStep: one undo step (false while the
     // same colour drag goes on).
     function setEditStyle(key, value, newStep) {
@@ -1064,6 +1077,8 @@ Scope {
                 t.bc = textBackground(t.c);
             if (key === "textFill" && !value)
                 t.bc = "";
+            if (key === "textSize")
+                t.size = value;
             root.editTyping = t;
             return ;
         }
@@ -1104,6 +1119,21 @@ Scope {
             op.r = value;
         else if (op.t === "brush" && key === "brushRound")
             op.r = value;
+        else if (key === "strokeSize" && op.s !== undefined && op.t !== "text" && op.t !== "marker")
+            op.s = value;
+        else if (op.t === "rect" && op.f === "blur" && key === "blurSize")
+            op.b = value;
+        else if (op.t === "text" && key === "textSize" && op.size > 0) {
+            // Text metrics grow with the font: scale the measured box
+            const k = value / op.size;
+            for (const f of ["w", "h", "bl", "lh", "px", "py"])
+                op[f] = op[f] * k;
+            op.size = value;
+        } else if (op.t === "marker" && key === "markerSize" && op.d > 0) {
+            // Same centre, digits in step with the circle
+            op.size = op.size * value / op.d;
+            op.d = value;
+        }
         else if (op.t === "arrow" && key === "arrowOpen")
             op.o = value;
         else if (op.t === "rect" && key === "boxRound")
@@ -1185,10 +1215,10 @@ Scope {
         commitTyping();
         const op = index >= 0 ? root.editOps[index] : null;
         if (op && op.t === "text") {
-            root.editTyping = { "index": index, "x": op.x, "y": op.y, "text": op.text, "c": op.c, "bc": op.bc || "" };
+            root.editTyping = { "index": index, "x": op.x, "y": op.y, "text": op.text, "c": op.c, "bc": op.bc || "", "size": op.size };
         } else {
             const st = root.editStyle;
-            root.editTyping = { "index": -1, "x": x, "y": y, "text": "", "c": st.colour, "bc": st.textFill ? textBackground(st.colour) : "" };
+            root.editTyping = { "index": -1, "x": x, "y": y, "text": "", "c": st.colour, "bc": st.textFill ? textBackground(st.colour) : "", "size": st.textSize };
         }
         root.editTypingOp = null;
         root.editSelected = -1;
@@ -2366,6 +2396,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                         root.commitTyping();
                     else if (root.editing && root.editColourOpen)
                         root.editColourOpen = false;
+                    else if (root.editing && root.editSizeOpen)
+                        root.editSizeOpen = false;
                     else if (root.editing && (root.editSelected >= 0 || root.editGroup.length > 0))
                         root.pickEditShapes([]);
                     else if (root.editing)
@@ -2536,6 +2568,19 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 sequences: ["ctrl + shift + Z", "ctrl + Y"]
                 enabled: root.editing && !root.picking
                 onActivated: root.redoEdit()
+            }
+
+            // [ and ]: the Size pill's value, one pixel down or up
+            Shortcut {
+                sequence: "["
+                enabled: root.editing && !root.picking && !root.editTyping && !root.editColourOpen
+                onActivated: overlayEditLayer.stepSize(-1)
+            }
+
+            Shortcut {
+                sequence: "]"
+                enabled: root.editing && !root.picking && !root.editTyping && !root.editColourOpen
+                onActivated: overlayEditLayer.stepSize(1)
             }
 
             // Not while the colour panel is open: Enter there sets the hex code
@@ -2751,6 +2796,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 
             // Under the bar and its pills (z 1 and 2), which stay usable
             EditLayer {
+                id: overlayEditLayer
+
                 anchors.fill: parent
                 visible: root.editing && overlay.isReady && !root.capturing
                 enabled: !root.picking
@@ -2769,19 +2816,20 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 rightReserve: segmentedControl.visible && root.barPosition === "right" ? overlay.width - overlay.barCluster.x : 0
                 labelSpace: regionSelector.labelSpace
                 typing: root.editTyping
-                textSize: overlay.themeRef.editTextSize
+                textSize: root.editStyle.textSize
                 textFont: overlay.themeRef.editFont
-                markerSize: overlay.themeRef.editMarkerSize
-                highlightHeight: overlay.themeRef.editHighlightHeight
+                markerSize: root.editStyle.markerSize
+                highlightHeight: root.editStyle.highlightSize
                 smoothPasses: overlay.themeRef.editSmooth
                 straighten: overlay.themeRef.editStraighten
                 highlightOpacity: overlay.themeRef.editHighlightOpacity
                 style: root.editStyle
-                strokeWidth: overlay.themeRef.editWidth
+                strokeWidth: root.editStyle.strokeSize
                 radius: overlay.themeRef.editRadius
-                blurStrength: overlay.themeRef.editBlur
+                blurStrength: root.editStyle.blurSize
                 swatches: overlay.themeRef.editPalette
                 colourOpen: root.editColourOpen
+                sizeOpen: root.editSizeOpen
                 backdrop: overlay.backdrop
                 offsetX: overlay.modelData.x
                 offsetY: overlay.modelData.y
@@ -2812,7 +2860,16 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
                 onRedo: root.redoEdit()
                 onDone: root.finishEdit()
                 onStyleEdited: (key, value, newStep) => root.setEditStyle(key, value, newStep)
-                onColourToggled: (open) => root.editColourOpen = open
+                onColourToggled: (open) => {
+                    root.editColourOpen = open;
+                    if (open)
+                        root.editSizeOpen = false;
+                }
+                onSizeToggled: (open) => {
+                    root.editSizeOpen = open;
+                    if (open)
+                        root.editColourOpen = false;
+                }
                 onTypeAt: (index, x, y) => root.startTyping(index, x, y)
                 onTypedText: (text) => root.typedText(text)
                 onTypedOp: (op) => root.editTypingOp = op

@@ -46,6 +46,7 @@ Item {
     // Colours offered in the colour panel
     property var swatches: []
     property bool colourOpen: false
+    property bool sizeOpen: false
     // The frozen screen of this monitor, which blur boxes blur (null: not
     // frozen, they show as a plain frosted box)
     property Item backdrop: null
@@ -99,8 +100,10 @@ Item {
     }
     // This monitor shows the text field (it holds the text's top-left)
     readonly property bool typingHere: typing !== null && area !== null && ax + typing.x >= 0 && ax + typing.x < width && ay + typing.y >= 0 && ay + typing.y < height
-    readonly property real textPadX: Math.round(textSize * 0.5)
-    readonly property real textPadY: Math.round(textSize * 0.25)
+    // The text being typed keeps its own size; a new one gets textSize
+    readonly property real typeSize: typing && typing.size ? typing.size : textSize
+    readonly property real textPadX: Math.round(typeSize * 0.5)
+    readonly property real textPadY: Math.round(typeSize * 0.25)
     readonly property var selectedOp: selected >= 0 && selected < ops.length ? ops[selected] : null
 
     signal picked(int index)
@@ -123,6 +126,7 @@ Item {
     // A style pill or the colour panel changed `key` (see shell.qml setEditStyle)
     signal styleEdited(string key, var value, bool newStep)
     signal colourToggled(bool open)
+    signal sizeToggled(bool open)
     // Text tool: type at (x, y) (box top-left), or text `index` again (-1 = new)
     signal typeAt(int index, real x, real y)
     signal typedText(string text)
@@ -146,12 +150,46 @@ Item {
     // The options the pills show: the picked shape's, else the tool's
     readonly property var shownStyle: {
         if (typing)
-            return Object.assign({}, style, { "colour": typing.c, "textFill": typing.bc !== "" });
+            return Object.assign({}, style, { "colour": typing.c, "textFill": typing.bc !== "", "textSize": typeSize });
         // A group shows its first shape's colour
         const op = tool === "select" ? (group.length > 0 ? ops[group[0]] || null : selectedOp) : null;
         if (!op)
             return style;
-        return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "brushRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline", "textFill": !!op.bc, "circleFill": op.f === "fill" };
+        return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "brushRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline", "textFill": !!op.bc, "circleFill": op.f === "fill", "strokeSize": op.s, "blurSize": op.b, "textSize": op.size, "markerSize": op.d };
+    }
+    // What the Size pill sets for the shown shape: "stroke" (line width),
+    // "blur" (blur strength), "text" (font size), "marker" (diameter),
+    // "highlight" (Line band height), or "" (no Size: filled shapes, groups)
+    readonly property string sizeKind: {
+        const t = optsType, st = shownStyle;
+        if (t === "arrow" || t === "line" || t === "brush")
+            return "stroke";
+        if (t === "rect")
+            return st.boxStyle === "blur" ? "blur" : st.boxStyle === "fill" ? "" : "stroke";
+        if (t === "ellipse")
+            return st.circleFill ? "" : "stroke";
+        if (t === "text" || t === "marker")
+            return t;
+        if (t === "highlight")
+            return tool === "highlight" && st.highlightLine ? "highlight" : "";
+        return "";
+    }
+    readonly property string sizeKey: ({ "stroke": "strokeSize", "blur": "blurSize", "text": "textSize", "marker": "markerSize", "highlight": "highlightSize" })[sizeKind] || ""
+    // Smallest and largest size per kind, in pixels
+    readonly property var sizeRange: ({ "stroke": [1, 40], "blur": [1, 40], "text": [6, 120], "marker": [10, 120], "highlight": [4, 80] })[sizeKind] || [1, 40]
+    readonly property real shownSize: sizeKey ? Number(shownStyle[sizeKey]) || sizeRange[0] : 0
+    onSizeKindChanged: {
+        if (!sizeKind && sizeOpen)
+            sizeToggled(false);
+    }
+
+    // [ and ], the wheel on the Size pill: one pixel smaller or bigger
+    function stepSize(d) {
+        if (!sizeKey)
+            return ;
+        const v = Math.max(sizeRange[0], Math.min(sizeRange[1], Math.round(shownSize) + d));
+        if (v !== Math.round(shownSize))
+            styleEdited(sizeKey, v, true);
     }
     readonly property bool colourShown: optsType === "arrow" || optsType === "line" || optsType === "brush" || optsType === "text" || optsType === "marker" || optsType === "highlight" || optsType === "ellipse" || optsType === "group" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
     onColourShownChanged: {
@@ -263,7 +301,7 @@ Item {
             "h": Math.ceil(ch) + 2 * textPadY,
             "text": t.text,
             "c": t.c,
-            "size": textSize,
+            "size": typeSize,
             "bl": bl,
             "lh": ch / lines,
             "px": textPadX,
@@ -1414,7 +1452,7 @@ Item {
         id: fm
 
         font.family: editor.textFont
-        font.pixelSize: editor.textSize
+        font.pixelSize: editor.typeSize
         font.weight: Font.Bold
     }
 
@@ -1720,7 +1758,7 @@ Item {
                 visible: editor.optsType === "highlight" && editor.tool === "highlight"
                 label: "Line"
                 tip: "Drag along a line of text: a band of fixed height at the line you press on. Off: drag any box."
-                selected: editor.shownStyle.highlightLine
+                selected: !!editor.shownStyle.highlightLine
                 onClicked: editor.styleEdited("highlightLine", !selected, true)
             }
 
@@ -1760,6 +1798,19 @@ Item {
                 onClicked: editor.styleEdited("boxStyle", selected ? "outline" : "blur", true)
             }
 
+            // Last, so the row doesn't shift when it comes and goes
+            OptionPill {
+                theme: editor.theme
+                visible: editor.sizeKind !== ""
+                label: "Size"
+                badge: String(Math.round(editor.shownSize))
+                tip: ({ "stroke": "Line width in pixels.", "blur": "How strong the blur is.", "text": "Font size in pixels.", "marker": "Circle size in pixels.", "highlight": "Height of the band in pixels." })[editor.sizeKind] || ""
+                key: "[ ]"
+                selected: editor.sizeOpen
+                onClicked: editor.sizeToggled(!editor.sizeOpen)
+                onWheeled: (step) => editor.stepSize(step)
+            }
+
         }
 
     }
@@ -1770,26 +1821,7 @@ Item {
     ColourPanel {
         id: colourPanel
 
-        readonly property point spot: {
-            const w = width, h = height, gap = 8, top = 10 + editor.topReserve;
-            const bottom = editor.height - editor.bottomReserve - 10;
-            const cx = Math.max(10, Math.min(editor.width - w - 10, opts.x + opts.width / 2 - w / 2));
-            const groupBelow = bar.y >= editor.ay + editor.ah - 1;
-            const groupAbove = opts.y + opts.height <= editor.ay + 1;
-            if (groupBelow && opts.y + opts.height + 6 + h <= bottom)
-                return Qt.point(cx, opts.y + opts.height + 6);
-            if (groupAbove && bar.y - 6 - h >= top)
-                return Qt.point(cx, bar.y - 6 - h);
-            // Beside: bottom lined up with the option pills
-            const y = Math.max(top, Math.min(bottom - h, opts.y + opts.height - h));
-            const right = Math.max(editor.ax + editor.aw, bar.x + bar.width, opts.x + opts.width) + gap;
-            if (right + w <= editor.width - 10)
-                return Qt.point(right, y);
-            const left = Math.min(editor.ax, bar.x, opts.x) - gap - w;
-            if (left >= 10)
-                return Qt.point(left, y);
-            return Qt.point(cx, Math.max(top, Math.min(bottom - h, opts.y + opts.height + 6)));
-        }
+        readonly property point spot: editor.panelSpot(width, height)
 
         visible: opts.visible && editor.colourOpen && editor.colourShown
         theme: editor.theme
@@ -1801,6 +1833,43 @@ Item {
         onAccepted: editor.colourToggled(false)
     }
 
+    SizePanel {
+        id: sizePanel
+
+        readonly property point spot: editor.panelSpot(width, height)
+
+        visible: opts.visible && editor.sizeOpen && editor.sizeKind !== ""
+        theme: editor.theme
+        value: editor.shownSize
+        from: editor.sizeRange[0]
+        to: editor.sizeRange[1]
+        x: spot.x
+        y: spot.y
+        onPicked: (size, newStep) => editor.styleEdited(editor.sizeKey, size, newStep)
+    }
+
+    // Where a w x h panel goes (colour, size)
+    function panelSpot(w, h) {
+        const gap = 8, top = 10 + editor.topReserve;
+        const bottom = editor.height - editor.bottomReserve - 10;
+        const cx = Math.max(10, Math.min(editor.width - w - 10, opts.x + opts.width / 2 - w / 2));
+        const groupBelow = bar.y >= editor.ay + editor.ah - 1;
+        const groupAbove = opts.y + opts.height <= editor.ay + 1;
+        if (groupBelow && opts.y + opts.height + 6 + h <= bottom)
+            return Qt.point(cx, opts.y + opts.height + 6);
+        if (groupAbove && bar.y - 6 - h >= top)
+            return Qt.point(cx, bar.y - 6 - h);
+        // Beside: bottom lined up with the option pills
+        const y = Math.max(top, Math.min(bottom - h, opts.y + opts.height - h));
+        const right = Math.max(editor.ax + editor.aw, bar.x + bar.width, opts.x + opts.width) + gap;
+        if (right + w <= editor.width - 10)
+            return Qt.point(right, y);
+        const left = Math.min(editor.ax, bar.x, opts.x) - gap - w;
+        if (left >= 10)
+            return Qt.point(left, y);
+        return Qt.point(cx, Math.max(top, Math.min(bottom - h, opts.y + opts.height + 6)));
+    }
+
     // A smaller pill for the options row
     component OptionPill: Rectangle {
         id: pill
@@ -1809,10 +1878,16 @@ Item {
         property string tip: ""
         // A colour dot before the label ("#rrggbbaa"), or ""
         property string swatch: ""
+        // A value after the label (Size: "4"), or ""
+        property string badge: ""
+        // Key shown in the tip, or ""
+        property string key: ""
         property bool selected: false
         property var theme: null
 
         signal clicked()
+        // Mouse wheel over the pill: +1 up, -1 down
+        signal wheeled(int step)
 
         width: pillRow.implicitWidth + 22
         height: 26
@@ -1858,6 +1933,16 @@ Item {
                 font.weight: Font.DemiBold
             }
 
+            Text {
+                visible: pill.badge !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                text: pill.badge
+                color: pill.theme ? (pill.selected ? pill.theme.accentText : pill.theme.barText) : "white"
+                opacity: 0.7
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+            }
+
         }
 
         MouseArea {
@@ -1870,6 +1955,7 @@ Item {
                 pillTip.dismiss();
                 pill.clicked();
             }
+            onWheel: (wheel) => pill.wheeled(wheel.angleDelta.y > 0 ? 1 : -1)
         }
 
         HoverTip {
@@ -1877,6 +1963,7 @@ Item {
 
             theme: pill.theme
             title: pill.label
+            key: pill.key
             description: pill.tip
             hovering: pillMa.containsMouse
         }
