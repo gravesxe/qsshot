@@ -15,6 +15,8 @@
 //!            {"t": "rect",  "x", "y", "w", "h", "c", "s",
 //!             "r": corner radius, "f": "fill" | "blur" (absent = outline),
 //!             "b": blur strength in pixels}
+//!            {"t": "line", "x1", "y1", "x2", "y2", "c", "s", "r": round ends (bool)}
+//!             flat ends unless r
 //!            {"t": "brush", "p": [x0, y0, x1, y1, ...], "c", "s"}
 //!             a freehand stroke through the points (smoothed, see brush_path)
 //!            coordinates relative to the area's top-left corner; r, o, f
@@ -48,6 +50,7 @@ enum BoxStyle {
 enum Op {
     Arrow { x1: f32, y1: f32, x2: f32, y2: f32, color: Color, width: f32, round: bool, open: bool },
     Rect { x: f32, y: f32, w: f32, h: f32, color: Color, width: f32, radius: f32, style: BoxStyle, blur: f32 },
+    Line { x1: f32, y1: f32, x2: f32, y2: f32, color: Color, width: f32, round: bool },
     Brush { pts: Vec<Pt>, color: Color, width: f32 },
 }
 
@@ -135,6 +138,15 @@ fn parse_doc(text: &str) -> Result<Doc, String> {
                     other => return Err(format!("unknown box style {other:?}")),
                 },
                 blur: opt_num(op, "b")?.max(0.0),
+            },
+            Some("line") => Op::Line {
+                x1: num(op, "x1")?,
+                y1: num(op, "y1")?,
+                x2: num(op, "x2")?,
+                y2: num(op, "y2")?,
+                color,
+                width,
+                round: opt_bool(op, "r"),
             },
             Some("brush") => {
                 let nums = op
@@ -326,6 +338,16 @@ fn draw(pixmap: &mut Pixmap, doc: &Doc) -> Result<(), String> {
                     if let Some(path) = path {
                         pixmap.fill_path(&path, &paint(color), FillRule::Winding, t, None);
                     }
+                }
+            }
+            Op::Line { x1, y1, x2, y2, color, width, round } => {
+                let mut pb = PathBuilder::new();
+                pb.move_to(x1 * sx, y1 * sy);
+                pb.line_to(x2 * sx, y2 * sy);
+                let cap = if round { LineCap::Round } else { LineCap::Butt };
+                let stroke = Stroke { width: width * sw, line_cap: cap, ..Stroke::default() };
+                if let Some(path) = pb.finish() {
+                    pixmap.stroke_path(&path, &paint(color), &stroke, t, None);
                 }
             }
             Op::Brush { ref pts, color, width } => {
@@ -577,6 +599,20 @@ mod tests {
         assert_eq!(rgb(&sharp, 177, 50), RED);
         assert_eq!(rgb(&round, 178, 50), WHITE); // the tip is rounded off
         assert_eq!(rgb(&round, 165, 50), RED); // the head is still there
+    }
+
+    #[test]
+    fn line_ends() {
+        let flat = drawn(100, 40, r##"{"w":100,"h":40,"ops":[{"t":"line","x1":20,"y1":20,"x2":80,"y2":20,"c":"#ff0000","s":8}]}"##);
+        let round = drawn(100, 40, r##"{"w":100,"h":40,"ops":[{"t":"line","x1":20,"y1":20,"x2":80,"y2":20,"c":"#ff0000","s":8,"r":true}]}"##);
+        assert_eq!(rgb(&flat, 50, 20), RED);
+        assert_eq!(rgb(&flat, 50, 17), RED); // 8 px wide
+        assert_eq!(rgb(&flat, 50, 12), WHITE);
+        assert_eq!(rgb(&flat, 17, 20), WHITE); // flat: stops at the end
+        assert_eq!(rgb(&flat, 82, 20), WHITE);
+        assert_eq!(rgb(&round, 17, 20), RED); // round: a cap past the end
+        assert_eq!(rgb(&round, 82, 20), RED);
+        assert_eq!(rgb(&round, 16, 16), WHITE); // but not square
     }
 
     #[test]

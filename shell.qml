@@ -60,7 +60,7 @@ Scope {
     property var editArea: null
     // Shapes in area coordinates ({t: "arrow", x1, y1, x2, y2, c, s, r, o}
     // or {t: "rect", x, y, w, h, c, s, r, f, b} or {t: "brush", p: [x, y,
-    // ...], c, s}; see scripts/edit.rs),
+    // ...], c, s} or {t: "line", x1, y1, x2, y2, c, s, r}; see scripts/edit.rs),
     // newest on top. Undo keeps whole lists: editPast before each change,
     // editFuture the undone ones.
     property var editOps: []
@@ -80,6 +80,7 @@ Scope {
         "colour": chosenEditStyle.colour ?? colourHex(theme.editColor),
         "arrowRound": chosenEditStyle.arrowRound ?? theme.editRound,
         "arrowOpen": chosenEditStyle.arrowOpen ?? theme.editArrowHead === "open",
+        "lineRound": chosenEditStyle.lineRound ?? theme.editRound,
         "boxRound": chosenEditStyle.boxRound ?? theme.editRound,
         "boxStyle": chosenEditStyle.boxStyle ?? theme.editBox
     })
@@ -971,7 +972,7 @@ Scope {
         return "#" + [c.r, c.g, c.b, c.a].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
     }
 
-    // A style pill or the colour panel changed `key` (colour, arrowRound,
+    // A style pill or the colour panel changed `key` (colour, arrowRound, lineRound,
     // arrowOpen, boxRound, boxStyle): new shapes get it, and so does the
     // shape picked with Select. newStep: one undo step (false while the
     // same colour drag goes on).
@@ -986,6 +987,8 @@ Scope {
         if (key === "colour")
             op.c = value;
         else if (op.t === "arrow" && key === "arrowRound")
+            op.r = value;
+        else if (op.t === "line" && key === "lineRound")
             op.r = value;
         else if (op.t === "arrow" && key === "arrowOpen")
             op.o = value;
@@ -2232,6 +2235,12 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
             }
 
             Shortcut {
+                sequence: "l"
+                enabled: root.editing && !root.picking
+                onActivated: root.editTool = "line"
+            }
+
+            Shortcut {
                 sequences: ["Delete", "Backspace"]
                 enabled: root.editing && !root.picking && root.editSelected >= 0
                 onActivated: root.deleteSelectedOp()
@@ -2347,7 +2356,8 @@ echo "$d $(printf '%s' "$box" | tr ',x' '  ')"
 
             Shortcut {
                 sequence: "l"
-                enabled: !root.capturing && !root.picking && root.shown("lens")
+                // While editing, l picks the Line tool
+                enabled: !root.capturing && !root.picking && !root.editing && root.shown("lens")
                 onActivated: root.lensActive = !root.lensActive
             }
 

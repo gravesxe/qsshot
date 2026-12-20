@@ -37,8 +37,8 @@ Item {
     property bool canUndo: false
     property bool canRedo: false
     // How new shapes look (shell.qml editStyle): colour "#rrggbbaa",
-    // arrowRound, arrowOpen, boxRound, boxStyle (outline, fill, blur)
-    property var style: ({ "colour": "#ff3b30ff", "arrowRound": false, "arrowOpen": false, "boxRound": false, "boxStyle": "outline" })
+    // arrowRound, arrowOpen, lineRound, boxRound, boxStyle (outline, fill, blur)
+    property var style: ({ "colour": "#ff3b30ff", "arrowRound": false, "arrowOpen": false, "lineRound": false, "boxRound": false, "boxStyle": "outline" })
     property real strokeWidth: 4
     // A rounded box's corner radius, and the blur strength, in pixels
     property real radius: 10
@@ -87,15 +87,15 @@ Item {
 
     // Which shape the option pills are for: the tool's, or with Select the
     // picked shape's ("" = none)
-    readonly property string optsType: tool === "select" ? (selectedOp ? selectedOp.t : "") : (["arrow", "rect", "brush"].indexOf(tool) !== -1 ? tool : "")
+    readonly property string optsType: tool === "select" ? (selectedOp ? selectedOp.t : "") : (["arrow", "line", "rect", "brush"].indexOf(tool) !== -1 ? tool : "")
     // The options the pills show: the picked shape's, else the tool's
     readonly property var shownStyle: {
         const op = tool === "select" ? selectedOp : null;
         if (!op)
             return style;
-        return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline" };
+        return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline" };
     }
-    readonly property bool colourShown: optsType === "arrow" || optsType === "brush" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
+    readonly property bool colourShown: optsType === "arrow" || optsType === "line" || optsType === "brush" || (optsType === "rect" && shownStyle.boxStyle !== "blur")
     onColourShownChanged: {
         if (!colourShown && colourOpen)
             colourToggled(false);
@@ -113,12 +113,23 @@ Item {
             }
             return op;
         }
+        if (editor.tool === "line") {
+            const op = { t: "line", x1: x1, y1: y1, x2: x2, y2: y2, c: c, s: s };
+            if (st.lineRound)
+                op.r = true;
+            return op;
+        }
         const op = { t: "arrow", x1: x1, y1: y1, x2: x2, y2: y2, c: c, s: s };
         if (st.arrowRound)
             op.r = true;
         if (st.arrowOpen)
             op.o = true;
         return op;
+    }
+
+    // An arrow or a line: two ends, no box around it
+    function isSegment(op) {
+        return op !== null && (op.t === "arrow" || op.t === "line");
     }
 
     // A brush stroke from its points ([x, y] pairs, flattened as hqf-edit
@@ -155,7 +166,7 @@ Item {
         for (let i = editor.ops.length - 1; i >= 0; i--) {
             const op = editor.ops[i];
             const tol = 7 + op.s / 2;
-            if (op.t === "arrow") {
+            if (editor.isSegment(op)) {
                 if (distToSegment(x, y, op.x1, op.y1, op.x2, op.y2) <= tol)
                     return i;
             } else if (op.t === "brush") {
@@ -182,7 +193,7 @@ Item {
     function handles(op) {
         if (!op)
             return [];
-        if (op.t === "arrow")
+        if (editor.isSegment(op))
             return [{ id: "p1", x: op.x1, y: op.y1 }, { id: "p2", x: op.x2, y: op.y2 }];
         const b = bounds(op), mx = (b.l + b.r) / 2, my = (b.t + b.b) / 2;
         return [{ id: "tl", x: b.l, y: b.t }, { id: "t", x: mx, y: b.t }, { id: "tr", x: b.r, y: b.t }, { id: "l", x: b.l, y: my }, { id: "r", x: b.r, y: my }, { id: "bl", x: b.l, y: b.b }, { id: "b", x: mx, y: b.b }, { id: "br", x: b.r, y: b.b }];
@@ -199,7 +210,7 @@ Item {
 
     function moved(op, dx, dy) {
         const o = Object.assign({}, op);
-        if (o.t === "arrow") {
+        if (editor.isSegment(o)) {
             o.x1 += dx;
             o.y1 += dy;
             o.x2 += dx;
@@ -216,7 +227,7 @@ Item {
     // op with handle h dragged by (dx, dy). A box's edges may cross over.
     function resized(op, h, dx, dy) {
         const o = Object.assign({}, op);
-        if (o.t === "arrow") {
+        if (editor.isSegment(o)) {
             if (h === "p1") {
                 o.x1 += dx;
                 o.y1 += dy;
@@ -349,6 +360,7 @@ Item {
 
         readonly property bool isArrow: op !== null && op.t === "arrow"
         readonly property bool isBrush: op !== null && op.t === "brush"
+        readonly property bool isLine: op !== null && op.t === "line"
         readonly property string strokePath: isBrush ? shape.brushPath(op.p) : ""
         readonly property bool isRect: op !== null && op.t === "rect"
         readonly property bool isOpen: isArrow && !!op.o
@@ -409,6 +421,19 @@ Item {
 
                 PathPolyline {
                     path: shape.isOpen && shape.geo ? [shape.geo.head[1], shape.geo.head[0], shape.geo.head[2]] : []
+                }
+
+            }
+
+            // Line: round or flat ends
+            ShapePath {
+                strokeColor: shape.isLine ? shape.col : "transparent"
+                strokeWidth: shape.sw
+                fillColor: "transparent"
+                capStyle: shape.rounded ? ShapePath.RoundCap : ShapePath.FlatCap
+
+                PathPolyline {
+                    path: shape.isLine ? [Qt.point(shape.op.x1, shape.op.y1), Qt.point(shape.op.x2, shape.op.y2)] : []
                 }
 
             }
@@ -557,7 +582,7 @@ Item {
         Shape {
             id: selBox
 
-            readonly property var b: editor.selectedOp && editor.selectedOp.t !== "arrow" ? editor.bounds(editor.selectedOp) : null
+            readonly property var b: editor.selectedOp && !editor.isSegment(editor.selectedOp) ? editor.bounds(editor.selectedOp) : null
             visible: b !== null
             preferredRendererType: Shape.CurveRenderer
 
@@ -793,6 +818,16 @@ Item {
 
             ToolButton {
                 theme: editor.theme
+                label: "Line"
+                icon: "edit-line"
+                key: "L"
+                tip: "Drag inside the area to draw a line."
+                selected: editor.tool === "line"
+                onClicked: editor.toolPicked("line")
+            }
+
+            ToolButton {
+                theme: editor.theme
                 label: "Box"
                 icon: "edit-box"
                 key: "R"
@@ -880,12 +915,13 @@ Item {
 
             OptionPill {
                 theme: editor.theme
-                visible: editor.optsType === "arrow" || editor.optsType === "rect"
+                readonly property string key: ({ "arrow": "arrowRound", "line": "lineRound", "rect": "boxRound" })[editor.optsType] || ""
+
+                visible: key !== ""
                 label: "Round"
-                tip: editor.optsType === "arrow" ? "Round off the arrow head's corners." : "Round off the box's corners."
-                selected: editor.optsType === "arrow" ? editor.shownStyle.arrowRound : editor.shownStyle.boxRound
+                tip: ({ "arrow": "Round off the arrow head's corners.", "line": "Round off the line's ends.", "rect": "Round off the box's corners." })[editor.optsType] || ""
+                selected: key ? editor.shownStyle[key] : false
                 onClicked: {
-                    const key = editor.optsType === "arrow" ? "arrowRound" : "boxRound";
                     editor.styleEdited(key, !selected, true);
                 }
             }
