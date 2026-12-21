@@ -890,8 +890,21 @@ fn detect_with(img: &Image, earlier: Option<&Image>) -> (Vec<Area>, Timings) {
     // A box with one is a group of pictures, not one
     let divided = |r: &Rect| {
         let line = |len: usize, along: &dyn Fn(usize) -> bool, sides: &dyn Fn(usize) -> bool| {
-            let n = (0..len.saturating_sub(1)).filter(|&i| along(i)).count();
-            n * 50 <= len && (0..len).filter(|&i| sides(i)).count() * 10 >= len * 8
+            // stop as soon as it can't be plain, or can't have its edges
+            let (mut n, mut miss) = (0, 0);
+            for i in 0..len.saturating_sub(1) {
+                n += along(i) as usize;
+                if n * 50 > len {
+                    return false;
+                }
+            }
+            for i in 0..len {
+                miss += !sides(i) as usize;
+                if miss * 10 > len * 2 {
+                    return false;
+                }
+            }
+            true
         };
         let (rw, rh) = (r.w(), r.h());
         let near = |m: &[bool], at: &dyn Fn(usize) -> usize, lo: usize, hi: usize| (lo..=hi).any(|d| m[at(d)]);
@@ -1043,7 +1056,9 @@ fn detect_with(img: &Image, earlier: Option<&Image>) -> (Vec<Area>, Timings) {
             && ((a.x0.abs_diff(b.x0) <= 4 && a.w().abs_diff(b.w()) <= 4) || (a.y0.abs_diff(b.y0) <= 4 && a.h().abs_diff(b.h()) <= 4))
     };
     let mut cands: Vec<Rect> = all_found.iter().copied().filter(|r| r.w() >= MIN_PICTURE && r.h() >= MIN_PICTURE).collect();
-    let loose_ok = |r: &Rect| found.contains(r) && r.w() >= 96 && r.h() >= 96 && !divided(r);
+    // divided() scans pixels: work it out once per candidate
+    let loose: Vec<Rect> = cands.iter().copied().filter(|r| found.contains(r) && r.w() >= 96 && r.h() >= 96 && !divided(r)).collect();
+    let loose_ok = |r: &Rect| loose.contains(r);
     loop {
         let mut added = false;
         for i in 0..cands.len() {
