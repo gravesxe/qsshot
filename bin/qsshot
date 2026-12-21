@@ -9,7 +9,7 @@ VERSION="0.1.0"
 
 # The old HQF_* names (from before the rename to QSS_*) still work.
 for v in MODE ACTION FORMAT CLIPBOARD METADATA CURSOR ENGINES NAME EXPIRY \
-    RATIO UPSCALE SIZE_GRADIENT SIZE_GRADIENT_SPEED BAR DIR; do
+    RATIO UPSCALE SIZE_GRADIENT SIZE_GRADIENT_SPEED BAR DETECT DIR; do
     eval "[ -n \"\${QSS_$v:-}\" ] || [ -z \"\${HQF_$v:-}\" ] || export QSS_$v=\"\$HQF_$v\""
 done
 
@@ -87,6 +87,12 @@ Save:
       --cursor WHAT    hide (default) or show the mouse cursor in the
                        screenshot. Default: cursor in config.toml. P in
                        the overlay switches it for that screenshot only
+      --detect WHAT    on (default) or off: in region mode, outline the
+                       panel, box or picture under the pointer (a click
+                       takes it, the wheel steps out and in) and snap
+                       drags to edges. Default: [region] detect in
+                       config.toml. G in the overlay switches it for
+                       that screenshot only
       --bar WHERE      put the bar (modes, actions, pills) at the bottom
                        (default), top, left or right of the screen.
                        Default: [gui] barPosition in config.toml
@@ -131,17 +137,17 @@ Examples:
   $PROG -l --engines google,yandex,tineye
                                  Region, search it on three engines
 
-Keys inside the overlay: r R(shift + r) w s a A(shift + a) e t k u l L(shift + l) o y f c m n x p,
+Keys inside the overlay: r R(shift + r) w s a A(shift + a) e t k u l L(shift + l) o y f c m n x p g,
 esc/q to quit.
 
 Environment:
   QSS_MODE, QSS_ACTION, QSS_FORMAT, QSS_CLIPBOARD, QSS_METADATA, QSS_CURSOR,
   QSS_ENGINES, QSS_NAME, QSS_EXPIRY, QSS_RATIO, QSS_UPSCALE,
-  QSS_SIZE_GRADIENT, QSS_SIZE_GRADIENT_SPEED, QSS_BAR
+  QSS_SIZE_GRADIENT, QSS_SIZE_GRADIENT_SPEED, QSS_BAR, QSS_DETECT
                          Same as --mode, --action, --format, --clipboard,
                          --metadata, --cursor, --engines, --name, --expiry,
                          --ratio, --upscale, --size-gradient,
-                         --size-gradient-speed and --bar.
+                         --size-gradient-speed, --bar and --detect.
                          Options win. The old HQF_* names still work.
   QSS_DIR                Directory holding shell.qml, if it is somewhere odd.
 
@@ -161,6 +167,7 @@ format=""
 clipboard=""
 metadata=""
 cursor=""
+detect=""
 bar=""
 size_gradient=""
 size_gradient_speed=""
@@ -242,6 +249,14 @@ set_cursor() {
     case "$c" in
         show|hide) cursor="$c" ;;
         *) die "bad cursor '$1' (use: show or hide)" ;;
+    esac
+}
+
+set_detect() {
+    g=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+    case "$g" in
+        on|off) detect="$g" ;;
+        *) die "bad detect '$1' (use: on or off)" ;;
     esac
 }
 
@@ -339,6 +354,8 @@ while [ $# -gt 0 ]; do
         --metadata=*) set_metadata "${1#*=}" ;;
         --cursor) need_value "$1" $#; set_cursor "$2"; shift ;;
         --cursor=*) set_cursor "${1#*=}" ;;
+        --detect) need_value "$1" $#; set_detect "$2"; shift ;;
+        --detect=*) set_detect "${1#*=}" ;;
         --bar) need_value "$1" $#; set_bar "$2"; shift ;;
         --bar=*) set_bar "${1#*=}" ;;
         --size-gradient) need_value "$1" $#; set_size_gradient "$2"; shift ;;
@@ -448,6 +465,7 @@ fi
 [ -z "$metadata" ] || export QSS_METADATA="$metadata"
 [ -z "$cursor" ] || export QSS_CURSOR="$cursor"
 [ -z "$bar" ] || export QSS_BAR="$bar"
+[ -z "$detect" ] || export QSS_DETECT="$detect"
 [ -z "$engines" ] || export QSS_ENGINES="$engines"
 [ -z "$name" ] || export QSS_NAME="$name"
 [ -z "$expiry" ] || export QSS_EXPIRY="$expiry"
@@ -464,6 +482,7 @@ if [ "$dry_run" -eq 1 ]; then
     echo "QSS_METADATA=${QSS_METADATA:-}"
     echo "QSS_CURSOR=${QSS_CURSOR:-}"
     echo "QSS_BAR=${QSS_BAR:-}"
+    echo "QSS_DETECT=${QSS_DETECT:-}"
     echo "QSS_ENGINES=${QSS_ENGINES:-}"
     echo "QSS_NAME=${QSS_NAME:-}"
     echo "QSS_EXPIRY=${QSS_EXPIRY:-}"

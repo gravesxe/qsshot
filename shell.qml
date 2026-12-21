@@ -264,6 +264,22 @@ Scope {
         return e === "show" ? true : e === "hide" ? false : theme.cursor;
     }
     property string chosenCursor: ""
+    // Detection in region mode (qss-detect on the stills): QSS_DETECT
+    // (--detect on|off) > [region] detect (true). G flips it for this
+    // screenshot only. Off while an aspect ratio is set, and without
+    // stills (freeze = false)
+    readonly property bool configuredDetect: {
+        const e = String(root.qssEnv("DETECT") || "").trim().toLowerCase();
+        return e === "on" ? true : e === "off" ? false : theme.regionDetect;
+    }
+    property string chosenDetect: ""
+    readonly property bool detectWanted: chosenDetect ? chosenDetect === "on" : configuredDetect
+    readonly property bool detectOn: detectWanted && regionRatio === "free"
+    // What qss-detect found on every monitor, smallest first:
+    // [{kind, x, y, w, h}] in layout coordinates
+    property var detectAreas: []
+    property bool detectStarted: false
+    property var detectLines: []
     // Gradient in the region size label: QSS_SIZE_GRADIENT (--size-gradient
     // on|off) > [region] sizeGradient
     readonly property bool sizeGradient: {
@@ -566,6 +582,10 @@ Scope {
 
     function toggleStrip() {
         chosenStrip = stripMetadata ? "keep" : "strip";
+    }
+
+    function toggleDetect() {
+        chosenDetect = detectWanted ? "off" : "on";
     }
 
     function toggleCursor() {
@@ -1552,6 +1572,7 @@ qss_translate() {
 
     // qss-copy (scripts/clip.rs): a build in the repo wins over PATH, as for qss-ocr
     readonly property string copyLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-copy").toString().replace(/^file:\/\//, ""))
+    readonly property string detectLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-detect").toString().replace(/^file:\/\//, ""))
     readonly property string editLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-edit").toString().replace(/^file:\/\//, ""))
     readonly property string ocrLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-ocr").toString().replace(/^file:\/\//, ""))
     readonly property string ocrFn: "qss_ocr() { "
@@ -2153,6 +2174,49 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
         globalAnimations: root.theme.animations
         ratioW: root.ratioParts[0]
         ratioH: root.ratioParts[1]
+        areas: root.detectOn ? root.detectAreas : []
+        hoverOn: root.detectOn && root.mode === "region" && !root.editing && !root.picking && !root.capturing
+        snapOn: root.theme.regionSnap
+    }
+
+    // Detection: qss-detect reads the clean stills (n-, no cursor) once
+    // they exist, in the background (~50 ms a 1080p monitor); the overlay
+    // never waits for it. A build in the repo wins over PATH.
+    onStillDirChanged: startDetect()
+    onDetectOnChanged: startDetect()
+
+    function startDetect() {
+        if (!detectOn || !stillDir || detectStarted)
+            return;
+        detectStarted = true;
+        const args = [];
+        // (--motion: the key-press still c- is about a second older than
+        // the clean n-; what moved between them is a playing video)
+        for (const sc of Quickshell.screens)
+            args.push(stillDir + "/n-" + sc.name + ".ppm", stillDir + "/c-" + sc.name + ".ppm", String(sc.x), String(sc.y), String(sc.width), String(sc.height));
+        detectLines = [];
+        // (--windows: Hyprland's windows on show are areas too)
+        detectProcess.command = ["sh", "-c", 'b=$1; shift; [ -x "$b" ] || b=$(command -v qss-detect) || exit 127; exec "$b" "$@"', "sh", root.detectLocalBin, "--windows", "--motion"].concat(args);
+        detectProcess.running = true;
+    }
+
+    Process {
+        id: detectProcess
+
+        stdout: SplitParser {
+            onRead: (line) => {
+                const f = line.trim().split(/\s+/);
+                const n = f.slice(1).map(Number);
+                if (f.length === 5 && n.every((v) => isFinite(v)) && n[2] > 0 && n[3] > 0)
+                    root.detectLines.push({ "kind": f[0], "x": n[0], "y": n[1], "w": n[2], "h": n[3] });
+            }
+        }
+        onExited: (code) => {
+            if (code !== 0)
+                console.warn("qsshot: qss-detect failed (" + code + "); detection is off");
+            root.detectAreas = root.detectLines.slice().sort((a, b) => a.w * a.h - b.w * b.h);
+            root.detectLines = [];
+        }
     }
 
     Process {
@@ -2705,6 +2769,12 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
                 // The editor's Marker key wins while editing
                 enabled: !root.capturing && !root.picking && !root.editing && root.shown("metadata")
                 onActivated: root.toggleStrip()
+            }
+
+            Shortcut {
+                sequence: "g"
+                enabled: !root.capturing && !root.picking && !root.editing
+                onActivated: root.toggleDetect()
             }
 
             Shortcut {

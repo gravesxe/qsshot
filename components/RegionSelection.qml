@@ -51,8 +51,119 @@ QtObject {
     property bool dragged: false
     property bool globalAnimations: true
 
+    // Detection (shell.qml runs qss-detect on the stills): areas found on
+    // the screen, smallest first, in global coordinates, each
+    // {kind, x, y, w, h}. Empty = detection off.
+    property var areas: []
+    // Outline the area under the pointer (region mode, not editing)
+    property bool hoverOn: false
+    // Drag corners snap to area edges within snapReach px
+    property bool snapOn: false
+    readonly property int snapReach: 8
+    // The outlined area (null: none) and how many steps out from the
+    // smallest one under the pointer the wheel went; it stays until the
+    // pointer leaves it
+    property var hover: null
+    property int level: 0
+    // The area outlined when the button went down: a click takes it
+    property var pressHover: null
+    // The outline, animated like the selection
+    property real hoverX: 0
+    property real hoverY: 0
+    property real hoverWidth: 0
+    property real hoverHeight: 0
+    property bool animateHover: true
+    readonly property bool hoverShown: hoverOn && hover !== null && !(selecting && dragged)
+
+    function areasAt(x, y) {
+        return sel.areas.filter((a) => x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h);
+    }
+
+    function setHover(a) {
+        if (a && !sel.hover) {
+            // From nothing: jump there, no slide from the last spot
+            sel.animateHover = false;
+            sel.hoverX = a.x;
+            sel.hoverY = a.y;
+            sel.hoverWidth = a.w;
+            sel.hoverHeight = a.h;
+            sel.animateHover = true;
+        } else if (a) {
+            sel.hoverX = a.x;
+            sel.hoverY = a.y;
+            sel.hoverWidth = a.w;
+            sel.hoverHeight = a.h;
+        }
+        sel.hover = a;
+    }
+
+    function refreshHover() {
+        // While the button is down the outline holds still (a click takes
+        // it); a real drag hides it
+        if (!sel.hoverOn || (sel.selecting && sel.dragged)) {
+            sel.level = 0;
+            sel.setHover(null);
+            return;
+        }
+        if (sel.selecting)
+            return;
+        const s = sel.areasAt(sel.pointerX, sel.pointerY);
+        const kept = sel.level > 0 && sel.hover ? s.indexOf(sel.hover) : -1;
+        sel.level = kept >= 0 ? kept : 0;
+        sel.setHover(s.length ? s[sel.level] : null);
+    }
+
+    // Wheel: +1 = out to the next bigger area round the pointer, -1 = in
+    function stepHover(d) {
+        const s = sel.areasAt(sel.pointerX, sel.pointerY);
+        if (!sel.hoverOn || sel.selecting || !s.length)
+            return;
+        const i = sel.hover ? s.indexOf(sel.hover) : -1;
+        sel.level = Math.max(0, Math.min(s.length - 1, (i < 0 ? 0 : i) + d));
+        sel.setHover(s[sel.level]);
+    }
+
+    onPointerXChanged: refreshHover()
+    onPointerYChanged: refreshHover()
+    onHoverOnChanged: refreshHover()
+    onAreasChanged: {
+        sel.hover = null;
+        sel.refreshHover();
+    }
+    onDraggedChanged: refreshHover()
+
+    // The nearest area edge within snapReach of v: x edges (xs) or y
+    // edges, only those that run past the pointer (o: its other coordinate)
+    function snapEdge(v, xs, o) {
+        let best = v, bd = sel.snapReach + 0.5;
+        const r = sel.snapReach;
+        for (const a of sel.areas) {
+            if (xs ? o < a.y - r || o > a.y + a.h + r : o < a.x - r || o > a.x + a.w + r)
+                continue;
+            for (const e of xs ? [a.x, a.x + a.w] : [a.y, a.y + a.h]) {
+                const d = Math.abs(e - v);
+                if (d < bd) {
+                    bd = d;
+                    best = e;
+                }
+            }
+        }
+        return best;
+    }
+
+    function snapping(free) {
+        return sel.snapOn && !free && !sel.ratioLocked && sel.areas.length > 0;
+    }
+
     // The box starts as a point at the press, so it grows from the cursor.
-    function begin(x, y) {
+    // free: no snapping to edges (Ctrl held)
+    function begin(x, y, free) {
+        sel.pressHover = sel.hoverShown ? sel.hover : null;
+        if (sel.snapping(free)) {
+            const sx = sel.snapEdge(x, true, y);
+            y = sel.snapEdge(y, false, x);
+            x = sx;
+        }
         sel.animateSelection = false;
         sel.selectionX = x;
         sel.selectionY = y;
@@ -86,16 +197,22 @@ QtObject {
         return [k * sel.ratioW, k * sel.ratioH];
     }
 
-    function update(x, y) {
+    function update(x, y, free) {
         sel.cursorX = x;
         sel.cursorY = y;
         sel.dragWidth = Math.abs(x - sel.startX);
         sel.dragHeight = Math.abs(y - sel.startY);
         if (sel.dragWidth >= 5 || sel.dragHeight >= 5)
             sel.dragged = true;
+        // The corner under the pointer snaps to an edge near it
+        if (sel.snapping(free)) {
+            const sx = sel.snapEdge(x, true, y);
+            y = sel.snapEdge(y, false, x);
+            x = sx;
+        }
         // With a ratio, the box is the biggest one that fits inside the
         // dragged rectangle, anchored at the press point
-        const f = sel.fit(sel.dragWidth, sel.dragHeight);
+        const f = sel.fit(Math.abs(x - sel.startX), Math.abs(y - sel.startY));
         sel.targetWidth = f[0];
         sel.targetHeight = f[1];
         sel.targetX = x < sel.startX ? sel.startX - f[0] : sel.startX;
@@ -172,6 +289,54 @@ QtObject {
 
     Behavior on selectionWidth {
         enabled: sel.animateSelection && sel.globalAnimations
+
+        SpringAnimation {
+            spring: 5
+            damping: 0.7
+            mass: 1.0
+            epsilon: 0.1
+        }
+
+    }
+
+    Behavior on hoverX {
+        enabled: sel.animateHover && sel.globalAnimations
+
+        SpringAnimation {
+            spring: 5
+            damping: 0.7
+            mass: 1.0
+            epsilon: 0.1
+        }
+
+    }
+
+    Behavior on hoverY {
+        enabled: sel.animateHover && sel.globalAnimations
+
+        SpringAnimation {
+            spring: 5
+            damping: 0.7
+            mass: 1.0
+            epsilon: 0.1
+        }
+
+    }
+
+    Behavior on hoverWidth {
+        enabled: sel.animateHover && sel.globalAnimations
+
+        SpringAnimation {
+            spring: 5
+            damping: 0.7
+            mass: 1.0
+            epsilon: 0.1
+        }
+
+    }
+
+    Behavior on hoverHeight {
+        enabled: sel.animateHover && sel.globalAnimations
 
         SpringAnimation {
             spring: 5

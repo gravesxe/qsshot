@@ -153,6 +153,10 @@ Scope {
     readonly property real regionSizeGradientSpeed: Number(_get("regionSizeGradientSpeed", 1)) > 0 ? Number(_get("regionSizeGradientSpeed", 1)) : 1
     // [region] sizeColor: colour of the size numbers
     readonly property color regionSizeColor: _get("regionSizeColor", "#ffffff")
+    // [region] detect: outline found panels/pictures, click takes one
+    readonly property bool regionDetect: _bool("regionDetect", true)
+    // [region] snap: drag corners snap to found edges (Ctrl: off)
+    readonly property bool regionSnap: _bool("regionSnap", true)
     readonly property int regionMinSize: Math.max(0, Math.round(Number(_get("regionMinSize", 20))) || 0)
     readonly property bool saveRandomName: _bool("saveRandomName", false)
     // [search] engines: list of engine ids (see searchEngineList in shell.qml),

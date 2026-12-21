@@ -90,8 +90,12 @@ Item {
         root.selection.clear(root.offsetX, root.offsetY);
     }
 
+    // A found area under the pointer (detection): cut out of the dim like a
+    // selection, until a drag starts
+    readonly property bool hoverShown: selection.hoverShown && !holdLabel
+
     ShaderEffect {
-        property vector4d selectionRect: Qt.vector4d(root.selectionX, root.selectionY, root.selectionWidth, root.selectionHeight)
+        property vector4d selectionRect: root.hoverShown ? Qt.vector4d(root.selection.hoverX - root.offsetX, root.selection.hoverY - root.offsetY, root.selection.hoverWidth, root.selection.hoverHeight) : Qt.vector4d(root.selectionX, root.selectionY, root.selectionWidth, root.selectionHeight)
         property real dimOpacity: root.dimOpacity
         property vector2d screenSize: Qt.vector2d(root.width, root.height)
         property real borderRadius: root.borderRadius
@@ -198,14 +202,14 @@ Item {
                 root.clearSelection();
                 return ;
             }
-            s.begin(mouse.x + root.offsetX, mouse.y + root.offsetY);
+            s.begin(mouse.x + root.offsetX, mouse.y + root.offsetY, !!(mouse.modifiers & Qt.ControlModifier));
         }
         onPositionChanged: (mouse) => {
             root.selection.pointerX = mouse.x + root.offsetX;
             root.selection.pointerY = mouse.y + root.offsetY;
             const s = root.selection;
             if (s.selecting && !s.canceled && (mouse.buttons & Qt.LeftButton))
-                s.update(mouse.x + root.offsetX, mouse.y + root.offsetY);
+                s.update(mouse.x + root.offsetX, mouse.y + root.offsetY, !!(mouse.modifiers & Qt.ControlModifier));
 
         }
         onReleased: (mouse) => {
@@ -219,6 +223,20 @@ Item {
             }
             root.finishDrag();
         }
+        // Detection: the wheel steps out to the area round the outlined one
+        // (up) and back in (down); a touchpad's small steps add up
+        property real wheelSum: 0
+        onWheel: (wheel) => {
+            if (!root.selection.hoverOn) {
+                wheel.accepted = false;
+                return ;
+            }
+            wheelSum += wheel.angleDelta.y;
+            while (Math.abs(wheelSum) >= 120) {
+                root.selection.stepHover(wheelSum > 0 ? 1 : -1);
+                wheelSum -= wheelSum > 0 ? 120 : -120;
+            }
+        }
     }
 
     // A left-button drag ended: capture what it picked (or nothing). Also
@@ -226,7 +244,16 @@ Item {
     // itself (shell.qml).
     function finishDrag() {
         const s = root.selection;
-        if (s.dragWidth < 5 && s.dragHeight < 5) {
+        if (s.dragWidth < 5 && s.dragHeight < 5 && s.pressHover) {
+            // A click on an outlined area (detection) takes it
+            const a = s.pressHover;
+            s.pressHover = null;
+            const lx = a.x - root.offsetX, ly = a.y - root.offsetY;
+            if (lx >= 0 && ly >= 0 && lx + a.w <= root.width && ly + a.h <= root.height)
+                root.regionSelected(Math.round(lx), Math.round(ly), Math.round(a.w), Math.round(a.h));
+            else
+                root.globalRegionSelected(Math.round(a.x), Math.round(a.y), Math.round(a.w), Math.round(a.h));
+        } else if (s.dragWidth < 5 && s.dragHeight < 5) {
             // A click without a real drag captures the whole monitor,
             // unless a drag is required (the capture would be uploaded).
             // With a ratio: the biggest box of it, centred.

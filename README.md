@@ -21,6 +21,7 @@ a fully-featured Quickshell screenshot tool for Hyprland. you'll never need anot
 - edit, Temp, Share, Upload, Lens, OCR and Translate can all be on at once.
 - hover tips show a name and key after 1 second over icon buttons, then a description after 2 seconds.
 - edit draws arrows and boxes on the picked area before it is captured, with undo and redo. satty or gradia still work instead.
+- in region mode, panels, boxes and pictures under the pointer are outlined (found from the frozen screen's pixels, no AI). a click takes one, the mouse wheel steps out to what surrounds it, and drags snap to their edges.
 - region and window capture and KDE Connect sharing from the original project still work.
 
 ## Shortcuts
@@ -45,6 +46,7 @@ a fully-featured Quickshell screenshot tool for Hyprland. you'll never need anot
 - `n`: date or random file name, for this screenshot
 - `x`: upscale off, auto (small images only) or always, for this screenshot
 - `p`: hide or show the mouse cursor, for this screenshot
+- `g`: turn area detection on or off, for this screenshot (see [Area detection](#area-detection))
 - `esc` / `q`: quit
 
 Every option is also on the bar at the bottom. An active action shows as a coloured pill. Click the pill to turn it off.
@@ -157,6 +159,7 @@ Temp keeps nothing in `~/Pictures`. Upload, Lens and OCR still work with Temp; t
 11. The `qss-upload` helper (optional, for Upload). Built with the others.
 12. A vision model and the `qss-ocr` helper (optional, for OCR). Build the helper with `cargo build --release` in the repo (the Nix package ships it). For the default, install [Ollama](https://ollama.com) 0.13 or newer, then run `ollama pull deepseek-ocr:3b`.
 13. `upscayl-bin` (optional, for Upscale): the `upscayl-ncnn` package (nixpkgs; the Nix package ships it), or the one inside the Upscayl app. Needs a Vulkan GPU driver.
+14. The `qss-detect` helper (optional, for [Area detection](#area-detection)). Built with the others.
 
 ## Installation
 
@@ -391,6 +394,7 @@ Save:
   --name WHAT          date (default) or random file name
   --upscale WHEN       AI upscale: off, auto (small images only) or always
   --cursor WHAT        hide (default) or show the mouse cursor
+  --detect on|off      outline found panels and pictures in region mode
   --bar WHERE          bar at the bottom (default), top, left or right
   --size-gradient on|off  colour bands in the region size label
   --size-gradient-speed N how fast the bands move (1 = default, 2 = twice as fast)
@@ -569,6 +573,29 @@ ratio = "free"
 In region mode a **Ratio** pill shows above the bar. Click it (or press `shift + R`) to pick Free, 1:1, 4:3, 3:2, 16:9, 21:9, 3:4, 2:3, 9:16 or 4:5 for this screenshot. Picking one switches to region mode. `--ratio 9:16` (or `QSS_RATIO=9:16`) sets the starting value for one run. Any `W:H` works in `config.toml` and `--ratio`, such as `1.91:1`.
 
 With a ratio on, the box is the biggest one of that ratio inside what you drag, anchored where you pressed. With `clickCapture` on, a click without a drag takes the biggest box of that ratio, centred on the monitor. Whole-number ratios grow in whole steps (16:9 in steps of 16×9 pixels), so the file is exactly that ratio at scale 1 and 2. At a fractional scale it can be off by a pixel.
+
+### Area detection
+
+```toml
+[region]
+# Outline panels, boxes and pictures under the pointer. Default true.
+detect = true
+# Drags snap to their edges (hold Ctrl to drag freely). Default true.
+snap = true
+```
+
+In region mode, the panel, box or picture under the pointer is outlined before you press anything. Click to take it, like a finished drag. Scroll up to step out to whatever surrounds it (a cover, then its panel, then the window), scroll down to step back in. While you drag, the corners snap to the edges of what was found when they come within 8 pixels; hold Ctrl to drag freely. `g` (or `--detect on|off`, `QSS_DETECT`) turns it on or off for one screenshot.
+
+`qss-detect` finds them in the frozen still of each monitor, in the background (about 50 to 90 ms a 1080p monitor), so the overlay never waits. It uses plain pixel checks, no AI:
+
+- boxes: long straight edges forming a rectangle, rounded corners and pills included. Panels split by dividers give each pane and the whole. The screen's edge counts as a side when something is cut off by it.
+- pictures: areas full of small colour changes (photos, covers, video, thumbnails), cut apart at plain gaps and trimmed to what is drawn. A picture with its own frame is taken whole, not the card or hover frame round it. A box the same size as the pictures next to it in a row or column (a dark thumbnail, one made of plain shapes) is a picture too. A blurred, grainy background behind a see-through window counts as plain.
+- video: the launcher takes two stills about a second apart. Whatever moved between them is a picture, even a dark one with no detail.
+- windows: every Hyprland window on show, from `hyprctl`, unless its border was found already.
+
+What is drawn inside a picture is not an area of its own. Small things are left out on purpose: a picture needs 48 pixels each way, a box 28, so fewer stray outlines show up.
+
+It only sees what is drawn. Panes with the same background and no line between them (common in VS Code themes) are not found. It needs the freeze stills, so it is off with `freeze = false`, and it is off while an aspect ratio is set.
 
 ### Minimum size
 
@@ -868,6 +895,7 @@ Site and language are set in `config.toml` only. The text goes to the site in th
 - `QSS_METADATA`: `strip` or `keep`, same as `--metadata`
 - `QSS_CURSOR`: `show` or `hide`, same as `--cursor`
 - `QSS_BAR`: `bottom`, `top`, `left` or `right`, same as `--bar`
+- `QSS_DETECT`: `on` or `off`, same as `--detect`
 - `QSS_ENGINES`: image search engines, same as `--engines`
 - `QSS_NAME`: `date` or `random`, same as `--name`
 - `QSS_EXPIRY`: `1h`, `12h`, `24h` or `72h`, same as `--expiry`
@@ -878,7 +906,7 @@ Site and language are set in `config.toml` only. The text goes to the site in th
 - `QSS_OCR_PROVIDER`, `QSS_OCR_MODEL`, `QSS_OCR_ENDPOINT`, `QSS_OCR_PROMPT`, `QSS_OCR_API_KEY_ENV`, `QSS_OCR_TIMEOUT`, `QSS_OCR_TIDY`: override the `[ocr]` settings in `config.toml`
 - `QS_DISABLE_DMABUF=1`: fixes a blank overlay on Nvidia Vulkan (see Troubleshooting)
 
-These used to start with `HQF_` and the helper programs with `hqf-`. The old `HQF_` names still work; a `QSS_` one wins if both are set. The helpers are now `qss-ocr`, `qss-copy`, `qss-upload`, `qss-edit` and `qss-sync-theme`, so point a Noctalia hook or script that called `hqf-sync-theme` or `hqf-ocr` at the new name.
+These used to start with `HQF_` and the helper programs with `hqf-`. The old `HQF_` names still work; a `QSS_` one wins if both are set. The helpers are now `qss-ocr`, `qss-copy`, `qss-upload`, `qss-edit`, `qss-detect` and `qss-sync-theme`, so point a Noctalia hook or script that called `hqf-sync-theme` or `hqf-ocr` at the new name.
 
 ## Noctalia theme sync
 

@@ -38,7 +38,7 @@
           fontconfig
         ];
 
-      # qss-ocr, qss-copy, qss-upload, qss-edit and qss-sync-theme (Cargo.toml, scripts/*.rs)
+      # qss-ocr, qss-copy, qss-upload, qss-edit, qss-detect and qss-sync-theme (Cargo.toml, scripts/*.rs)
       tools =
         pkgs:
         pkgs.rustPlatform.buildRustPackage {
@@ -54,6 +54,7 @@
               ./scripts/net.rs
               ./scripts/upload.rs
               ./scripts/edit.rs
+              ./scripts/detect.rs
               ./scripts/sync_theme.rs
             ];
           };

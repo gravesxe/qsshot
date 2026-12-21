@@ -3,7 +3,7 @@ name = "qsshot-tools"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Helper programs for qsshot: OCR, clipboard, upload, annotations and Noctalia theme sync"
+description = "Helper programs for qsshot: OCR, clipboard, upload, annotations, area detection and Noctalia theme sync"
 publish = false
 
 # Sources live next to the QML in scripts/ so the repo layout stays flat.
@@ -22,6 +22,10 @@ path = "scripts/upload.rs"
 [[bin]]
 name = "qss-edit"
 path = "scripts/edit.rs"
+
+[[bin]]
+name = "qss-detect"
+path = "scripts/detect.rs"
 
 [[bin]]
 name = "qss-sync-theme"

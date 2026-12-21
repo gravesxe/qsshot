@@ -241,6 +241,15 @@ sizeGradientSpeed = 1
 # Colour of the size numbers (with the gradient: the colour between the
 # accent bands).
 sizeColor = "#ffffff"
+# Find panels, boxes and pictures on the screen (plain pixel checks on the
+# frozen screen, no AI; needs freeze). The one under the pointer is
+# outlined: a click takes it, the mouse wheel steps out to the area around
+# it and back in. Off while an aspect ratio is set. G in the overlay or
+# --detect on|off switches it for one screenshot.
+detect = true
+# While dragging, the box's corners snap to the edges of what detect found
+# (within 8 pixels). Hold Ctrl to drag freely.
+snap = true
 
 [edit]
 # Colour new shapes and text start with in the built-in editor: "accent"
