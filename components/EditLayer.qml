@@ -457,16 +457,16 @@ Item {
         return Math.hypot(px - x1 - t * dx, py - y1 - t * dy);
     }
 
-    readonly property var pointBounds: new WeakMap()
-
     // A box's edges, whatever way it was dragged (a brush stroke: its points')
     function bounds(op) {
         if (op.t === "marker")
             return { l: op.x - op.d / 2, t: op.y - op.d / 2, r: op.x + op.d / 2, b: op.y + op.d / 2 };
         if (op.t === "brush" || op.t === "erase") {
             // Kept per stroke (a changed op is a new object): every slot asks
-            // for these on each change, and a long stroke has many points
-            let b = pointBounds.get(op);
+            // for these on each change, and a long stroke has many points.
+            // Cached as a hidden property, not in a WeakMap: Qt's WeakMap can
+            // read freed keys after garbage collection and crash.
+            let b = op.__bounds;
             if (!b) {
                 b = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
                 for (let i = 0; i < op.p.length; i += 2) {
@@ -475,7 +475,7 @@ Item {
                     b.t = Math.min(b.t, op.p[i + 1]);
                     b.b = Math.max(b.b, op.p[i + 1]);
                 }
-                pointBounds.set(op, b);
+                Object.defineProperty(op, "__bounds", { value: b, enumerable: false });
             }
             return Object.assign({}, b);
         }
