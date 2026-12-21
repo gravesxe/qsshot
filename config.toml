@@ -257,6 +257,13 @@ snap = true
 color = "accent"
 # Line width in pixels (at the screen's size; scaled with the image)
 width = 4
+# Line width for one tool only, in pixels; 0 = use width above. The Size
+# pill changes the tool's own width for this run.
+arrowWidth = 0
+lineWidth = 0
+boxWidth = 0
+circleWidth = 0
+brushWidth = 0
 # Tool picked when the editor opens: "select", "arrow", "line", "box",
 # "circle", "brush", "text", "highlight", "marker" or "eraser"
 tool = "arrow"

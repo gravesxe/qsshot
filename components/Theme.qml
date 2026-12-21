@@ -71,6 +71,16 @@ Scope {
         return v === undefined || v === null || v === "" || String(v).toLowerCase() === "accent" ? accent : _get("editColor", accent);
     }
     readonly property real editWidth: Math.max(1, Number(_get("editWidth", 4)) || 4)
+    // Line width per tool ([edit] arrowWidth, ...): 0 or unset = editWidth
+    function _toolWidth(key) {
+        const v = Number(_get(key, 0)) || 0;
+        return v > 0 ? Math.max(1, v) : editWidth;
+    }
+    readonly property real editArrowWidth: _toolWidth("editArrowWidth")
+    readonly property real editLineWidth: _toolWidth("editLineWidth")
+    readonly property real editBoxWidth: _toolWidth("editBoxWidth")
+    readonly property real editCircleWidth: _toolWidth("editCircleWidth")
+    readonly property real editBrushWidth: _toolWidth("editBrushWidth")
     // Rounded corners for new arrows and boxes; arrowHead "filled" or "open";
     // box "outline", "fill" or "blur" (the pills under the toolbar change them)
     // Shapes that start with Round on: true (all, the default), false

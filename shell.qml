@@ -116,9 +116,13 @@ Scope {
         "eraserMode": chosenEditStyle.eraserMode ?? theme.editEraser,
         "eraserShape": chosenEditStyle.eraserShape ?? theme.editEraserShape,
         "eraserSize": chosenEditStyle.eraserSize ?? theme.editEraserSize,
-        // Sizes in pixels: line width, blur strength, font size, marker
-        // diameter, highlight band height (the Size pill)
-        "strokeSize": chosenEditStyle.strokeSize ?? theme.editWidth,
+        // Sizes in pixels: line width per tool, blur strength, font size,
+        // marker diameter, highlight band height (the Size pill)
+        "arrowSize": chosenEditStyle.arrowSize ?? theme.editArrowWidth,
+        "lineSize": chosenEditStyle.lineSize ?? theme.editLineWidth,
+        "boxSize": chosenEditStyle.boxSize ?? theme.editBoxWidth,
+        "circleSize": chosenEditStyle.circleSize ?? theme.editCircleWidth,
+        "brushSize": chosenEditStyle.brushSize ?? theme.editBrushWidth,
         "blurSize": chosenEditStyle.blurSize ?? theme.editBlur,
         "textSize": chosenEditStyle.textSize ?? theme.editTextSize,
         "markerSize": chosenEditStyle.markerSize ?? theme.editMarkerSize,
@@ -1159,7 +1163,8 @@ Scope {
     }
 
     // A style pill or the colour panel changed `key` (colour, arrowRound, lineRound, brushRound,
-    // arrowOpen, boxRound, boxStyle, strokeSize, blurSize, textSize,
+    // arrowOpen, boxRound, boxStyle, arrowSize, lineSize, boxSize,
+    // circleSize, brushSize, blurSize, textSize,
     // markerSize, highlightSize): new shapes get it, and so does the
     // shape picked with Select. newStep: one undo step (false while the
     // same colour drag goes on).
@@ -1218,7 +1223,8 @@ Scope {
             op.r = value;
         else if (op.t === "brush" && key === "brushRound")
             op.r = value;
-        else if (key === "strokeSize" && op.s !== undefined && op.t !== "text" && op.t !== "marker")
+        // Line width: each tool has its own (a straightened brush stroke is a line)
+        else if (op.s !== undefined && ({ "arrow": "arrowSize", "line": "lineSize", "rect": "boxSize", "ellipse": "circleSize", "brush": "brushSize" })[op.t] === key)
             op.s = value;
         else if (op.t === "rect" && op.f === "blur" && key === "blurSize")
             op.b = value;
@@ -2881,7 +2887,6 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
                 straighten: overlay.themeRef.editStraighten
                 highlightOpacity: overlay.themeRef.editHighlightOpacity
                 style: root.editStyle
-                strokeWidth: root.editStyle.strokeSize
                 radius: overlay.themeRef.editRadius
                 blurStrength: root.editStyle.blurSize
                 swatches: overlay.themeRef.editPalette

@@ -39,7 +39,12 @@ Item {
     // How new shapes look (shell.qml editStyle): colour "#rrggbbaa",
     // arrowRound, arrowOpen, lineRound, boxRound, boxStyle (outline, fill, blur)
     property var style: ({ "colour": "#ff3b30ff", "arrowRound": false, "arrowOpen": false, "lineRound": false, "brushRound": false, "boxRound": false, "boxStyle": "outline" })
-    property real strokeWidth: 4
+    // Line width of a new shape of type t (style arrowSize, lineSize,
+    // boxSize, circleSize, brushSize)
+    function strokeFor(t) {
+        return Number(style[strokeKeys[t]]) || 4;
+    }
+    readonly property var strokeKeys: ({ "arrow": "arrowSize", "line": "lineSize", "rect": "boxSize", "ellipse": "circleSize", "brush": "brushSize" })
     // A rounded box's corner radius, and the blur strength, in pixels
     property real radius: 10
     property real blurStrength: 8
@@ -214,7 +219,7 @@ Item {
         const op = tool === "select" ? (group.length > 0 ? ops[group[0]] || null : selectedOp) : null;
         if (!op)
             return style;
-        return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "brushRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline", "textFill": !!op.bc, "circleFill": op.f === "fill", "strokeSize": op.s, "blurSize": op.b, "textSize": op.size, "markerSize": op.d };
+        return { "colour": op.c, "arrowRound": !!op.r, "arrowOpen": !!op.o, "lineRound": !!op.r, "brushRound": !!op.r, "boxRound": (op.r || 0) > 0, "boxStyle": op.f || "outline", "textFill": !!op.bc, "circleFill": op.f === "fill", "arrowSize": op.s, "lineSize": op.s, "boxSize": op.s, "circleSize": op.s, "brushSize": op.s, "blurSize": op.b, "textSize": op.size, "markerSize": op.d };
     }
     // What the Size pill sets for the shown shape: "stroke" (line width),
     // "blur" (blur strength), "text" (font size), "marker" (diameter),
@@ -235,7 +240,7 @@ Item {
             return st.eraserMode === "pixels" ? "eraser" : "";
         return "";
     }
-    readonly property string sizeKey: ({ "stroke": "strokeSize", "blur": "blurSize", "text": "textSize", "marker": "markerSize", "highlight": "highlightSize", "eraser": "eraserSize" })[sizeKind] || ""
+    readonly property string sizeKey: ({ "stroke": strokeKeys[optsType] || "", "blur": "blurSize", "text": "textSize", "marker": "markerSize", "highlight": "highlightSize", "eraser": "eraserSize" })[sizeKind] || ""
     // Smallest and largest size per kind, in pixels
     readonly property var sizeRange: ({ "stroke": [1, 40], "blur": [1, 40], "text": [6, 120], "marker": [10, 120], "highlight": [4, 80], "eraser": [2, 200] })[sizeKind] || [1, 40]
     readonly property real shownSize: sizeKey ? Number(shownStyle[sizeKey]) || sizeRange[0] : 0
@@ -272,7 +277,7 @@ Item {
     }
 
     function makeOp(x1, y1, x2, y2) {
-        const st = editor.style, c = st.colour, s = editor.strokeWidth;
+        const st = editor.style, c = st.colour, s = strokeFor(editor.tool);
         if (editor.tool === "arrow" || editor.tool === "line") {
             const e = axisSnap(x1, y1, x2, y2);
             x2 = e.x;
@@ -393,7 +398,7 @@ Item {
     // A brush stroke from its points ([x, y] pairs, flattened as qss-edit
     // reads them)
     function brushOp(pts) {
-        const op = { t: "brush", p: smoothed(pts, editor.smoothPasses), c: editor.style.colour, s: editor.strokeWidth };
+        const op = { t: "brush", p: smoothed(pts, editor.smoothPasses), c: editor.style.colour, s: strokeFor("brush") };
         if (editor.style.brushRound)
             op.r = true;
         return op;
@@ -443,7 +448,7 @@ Item {
 
     // The straight line a held stroke snaps to (round ends, like the brush)
     function straightOp(x1, y1, x2, y2) {
-        const op = { t: "line", x1: x1, y1: y1, x2: x2, y2: y2, c: editor.style.colour, s: editor.strokeWidth };
+        const op = { t: "line", x1: x1, y1: y1, x2: x2, y2: y2, c: editor.style.colour, s: strokeFor("brush") };
         // Ends like the brush's
         if (editor.style.brushRound)
             op.r = true;
