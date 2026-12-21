@@ -1137,7 +1137,12 @@ fn detect_with(img: &Image, earlier: Option<&Image>) -> (Vec<Area>, Timings) {
             // piece runs on past it on one side at most, into text nearby),
             // or a small part of it
             && !images.iter().any(|i| {
+                // (not a box running the piece's whole height or width with
+                // straight sides: a column of a masonry grid whose gutters
+                // were too busy to cut at, not a shape in a photo)
+                let spans = (r.y0 <= i.y0 + 4 && r.y1 + 4 >= i.y1) || (r.x0 <= i.x0 + 4 && r.x1 + 4 >= i.x1);
                 i.holds(r, 2)
+                    && !spans
                     && ((r.x0 > i.x0 + 8 && r.x1 + 8 < i.x1) || (r.y0 > i.y0 + 8 && r.y1 + 8 < i.y1) || r.area() * 10 < i.area() * 6)
             })
             // and no cut piece of another picture pokes in across its side
@@ -1156,20 +1161,9 @@ fn detect_with(img: &Image, earlier: Option<&Image>) -> (Vec<Area>, Timings) {
     // along one or two sides is a frame only in the page's colour, the gap
     // to a neighbour; in another colour it is part of the picture, a sky)
     let round = |o: &Rect, i: &Rect| [i.x0 >= o.x0 + 2, i.y0 >= o.y0 + 2, i.x1 + 2 <= o.x1, i.y1 + 2 <= o.y1].iter().filter(|&&v| v).count() >= 3;
-    let page_band = |o: &Rect, i: &Rect| {
-        let (mut ring, mut n) = ([0usize; 3], 0usize);
-        for y in o.y0..o.y1 {
-            for x in o.x0..o.x1 {
-                if x >= i.x0 && x < i.x1 && y >= i.y0 && y < i.y1 {
-                    continue;
-                }
-                let p = img.at(x, y);
-                (0..3).for_each(|k| ring[k] += p[k] as usize);
-                n += 1;
-            }
-        }
-        // the page: 4 px round the outer box, where on screen
-        // (the median: neighbours' edges and text sit in that band too)
+    // The page round a box: the median of the 4 px band round it, where on
+    // screen (neighbours' edges and text sit in that band too)
+    let page_of = |o: &Rect| {
         let g = Rect { x0: o.x0.saturating_sub(4), y0: o.y0.saturating_sub(4), x1: (o.x1 + 4).min(w), y1: (o.y1 + 4).min(h) };
         let mut out: [Vec<u8>; 3] = Default::default();
         for y in g.y0..g.y1 {
@@ -1181,19 +1175,59 @@ fn detect_with(img: &Image, earlier: Option<&Image>) -> (Vec<Area>, Timings) {
                 (0..3).for_each(|k| out[k].push(p[k]));
             }
         }
-        if n == 0 || out[0].is_empty() {
-            return false;
+        if out[0].is_empty() {
+            return None;
         }
-        let page = out.map(|mut v| {
+        Some(out.map(|mut v| {
             v.sort_unstable();
             v[v.len() / 2]
-        });
-        step(ring.map(|v| (v / n) as u8), page) <= 6
+        }))
+    };
+    // Mean colour of o outside i
+    let ring_mean = |o: &Rect, i: &Rect| {
+        let (mut ring, mut n) = ([0usize; 3], 0usize);
+        for y in o.y0..o.y1 {
+            for x in o.x0..o.x1 {
+                if x >= i.x0 && x < i.x1 && y >= i.y0 && y < i.y1 {
+                    continue;
+                }
+                let p = img.at(x, y);
+                (0..3).for_each(|k| ring[k] += p[k] as usize);
+                n += 1;
+            }
+        }
+        (n > 0).then(|| ring.map(|v| (v / n) as u8))
+    };
+    // (24: a page behind a see-through window varies; a sky is far off)
+    let page_band = |o: &Rect, i: &Rect| match (ring_mean(o, i), page_of(o)) {
+        (Some(r), Some(p)) => step(r, p) <= 24,
+        _ => false,
+    };
+    // One side band alone, 8 px or wider beside the inner box, plain and in
+    // the page's colour: the gutter to a neighbour column (the band on
+    // another side may hold the pin's caption)
+    let gutter_side = |o: &Rect, i: &Rect| {
+        let bands = [
+            Rect { x0: o.x0, x1: i.x0, ..*i },
+            Rect { x0: i.x1, x1: o.x1, ..*i },
+            Rect { y0: o.y0, y1: i.y0, ..*i },
+            Rect { y0: i.y1, y1: o.y1, ..*i },
+        ];
+        let page = page_of(o);
+        let empty = Rect { x0: 0, y0: 0, x1: 0, y1: 0 };
+        bands.iter().any(|b| {
+            // (2 px in from each side: the pictures' own edges border it)
+            let core = Rect { x0: b.x0 + 2, y0: b.y0 + 2, x1: b.x1.saturating_sub(2), y1: b.y1.saturating_sub(2) };
+            b.w() >= 8
+                && b.h() >= 8
+                && busy_sum.count(core) * 50 <= core.area()
+                && matches!((ring_mean(b, &empty), page), (Some(m), Some(p)) if step(m, p) <= 24)
+        })
     };
     let mut framed: Vec<Rect> = framed
         .iter()
         .copied()
-        .filter(|o| !framed.iter().any(|i| i != o && o.holds(i, 0) && ring_plain(o, i) && (round(o, i) || page_band(o, i))))
+        .filter(|o| !framed.iter().any(|i| i != o && o.holds(i, 0) && ((ring_plain(o, i) && (round(o, i) || page_band(o, i))) || gutter_side(o, i))))
         .collect();
     framed.sort_by_key(|r| std::cmp::Reverse(r.area()));
     images.sort_by_key(|r| std::cmp::Reverse(r.area()));
@@ -1329,7 +1363,9 @@ fn detect_with(img: &Image, earlier: Option<&Image>) -> (Vec<Area>, Timings) {
         let card = |k: &Rect| {
             r.holds(k, 0) && k.x0 - r.x0 <= 32 && k.y0 - r.y0 <= 32 && r.x1 - k.x1 <= 32 && r.y1 - k.y1 <= 32 && ring_plain(&r, k)
         };
-        if kept.iter().filter(|k| r.holds(k, 0)).count() == 1 && kept.iter().any(card) {
+        // (or with a plain gutter beside it in the page's colour: the rest
+        // is a caption and the gap to the next column)
+        if kept.iter().filter(|k| r.holds(k, 0)).count() == 1 && kept.iter().any(|k| card(k) || (r.holds(k, 0) && *k != r && gutter_side(&r, k))) {
             continue;
         }
         areas.push(Area { kind: Kind::Box, r });
