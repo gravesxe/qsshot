@@ -271,6 +271,117 @@ fn join(mut rs: Vec<Run>) -> Vec<Run> {
     out
 }
 
+/// Rows (and columns) of pictures of one size at a regular pitch (covers,
+/// thumbnails): a slot in the gaps or one pitch past either end that holds
+/// something is a picture of the row's size too, even when its own edges
+/// or texture are weak (a dark photo on a dark page, a flat drawing on
+/// white with a dark shirt along its bottom). A slot counts when edges run
+/// along 60 % of its outline, or what was found inside covers half of it;
+/// smaller pictures in it are replaced, and a slot crossing any other
+/// picture is left alone.
+fn fill_rows(kept: &mut Vec<Rect>, pieces: &[Rect], (eh, ev): (&[bool], &[bool]), busy: &Sum, w: usize, h: usize, cols: bool) {
+    // swap axes for columns: the row code then runs as is
+    let t = |r: &Rect| if cols { Rect { x0: r.y0, y0: r.x0, x1: r.y1, y1: r.x1 } } else { *r };
+    let (tw, th) = if cols { (h, w) } else { (w, h) };
+    // an edge across the outline at (along, across) in the swapped frame
+    let across = |a: usize, c: usize| if cols { ev[a * w + c] } else { eh[c * w + a] };
+    let along = |a: usize, c: usize| if cols { eh[a * w + c] } else { ev[c * w + a] };
+    let same = |a: &Rect, b: &Rect| a.w().abs_diff(b.w()) <= 4 && a.h().abs_diff(b.h()) <= 4;
+    let mut done: Vec<Rect> = Vec::new();
+    loop {
+        let tk: Vec<Rect> = kept.iter().map(t).collect();
+        let mut changed = false;
+        for k in &tk {
+            if done.iter().any(|d| d.near(k, 4)) {
+                continue;
+            }
+            let mut row: Vec<Rect> = tk.iter().copied().filter(|o| o.y0.abs_diff(k.y0) <= 4 && same(o, k)).collect();
+            done.extend(row.iter().copied());
+            if row.len() < 3 {
+                continue;
+            }
+            row.sort_by_key(|r| r.x0);
+            let pitch = row.windows(2).map(|p| p[1].x0 - p[0].x0).min().unwrap_or(0);
+            let (mut ws, mut hs, mut ys): (Vec<usize>, Vec<usize>, Vec<usize>) =
+                (row.iter().map(Rect::w).collect(), row.iter().map(Rect::h).collect(), row.iter().map(|r| r.y0).collect());
+            ws.sort_unstable();
+            hs.sort_unstable();
+            ys.sort_unstable();
+            let (mw, mh, y0) = (ws[ws.len() / 2], hs[hs.len() / 2], ys[ys.len() / 2]);
+            let regular = row.windows(2).all(|p| {
+                let d = p[1].x0 - p[0].x0;
+                pitch > 0 && (d % pitch <= 4 || pitch - d % pitch <= 4)
+            });
+            if pitch < mw || !regular {
+                continue;
+            }
+            // the pitch over the whole row (the smallest gap can be a pixel
+            // short, which adds up along a row)
+            let x_first = row[0].x0;
+            let n_last = (row[row.len() - 1].x0 - x_first + pitch / 2) / pitch;
+            let fp = if n_last > 0 { (row[row.len() - 1].x0 - x_first) as f64 / n_last as f64 } else { pitch as f64 };
+            for n in -1..=(n_last as isize + 1) {
+                let x0 = (x_first as f64 + n as f64 * fp).round() as isize;
+                if x0 < 0 || x0 as usize + mw > tw || y0 + mh > th {
+                    continue;
+                }
+                let r = Rect { x0: x0 as usize, y0, x1: x0 as usize + mw, y1: y0 + mh };
+                if row.iter().any(|m| m.x0.abs_diff(r.x0) <= 4) {
+                    continue;
+                }
+                // what was taken there: pieces of it, or the slot with the
+                // gaps round it (at most 32 px more each side)
+                let wraps = |o: &Rect| o.holds(&r, 0) && r.x0 - o.x0 <= 32 && r.y0 - o.y0 <= 32 && o.x1 - r.x1 <= 32 && o.y1 - r.y1 <= 32;
+                let inside: Vec<Rect> = tk.iter().copied().filter(|o| o.overlaps(&r) && (r.holds(o, 4) || wraps(o))).collect();
+                if tk.iter().any(|o| o.overlaps(&r) && !r.holds(o, 4) && !wraps(o)) {
+                    continue;
+                }
+                // edges along the outline (the middle 80 % of each side,
+                // within 2 px of it: corners may be rounded)
+                let (mut on, mut n_px) = (0, 0);
+                for a in r.x0 + mw / 10..r.x1 - mw / 10 {
+                    for c in [r.y0, r.y1] {
+                        n_px += 1;
+                        on += (c.saturating_sub(2)..(c + 2).min(th)).any(|c| across(a, c)) as usize;
+                    }
+                }
+                for c in r.y0 + mh / 10..r.y1 - mh / 10 {
+                    for a in [r.x0, r.x1] {
+                        n_px += 1;
+                        on += (a.saturating_sub(2)..(a + 2).min(tw)).any(|a| along(a, c)) as usize;
+                    }
+                }
+                let cover = |v: &mut dyn Iterator<Item = Rect>| v.filter(|o| r.holds(o, 4)).map(|o| o.cut(&r).area()).sum::<usize>();
+                let held = if inside.iter().any(wraps) { r.area() } else { cover(&mut pieces.iter().map(t)).max(cover(&mut inside.iter().copied())) };
+                let real = t(&r);
+                let drawn = busy.count(real) * 100 >= real.area() * 3;
+                // (a full outline is enough: a smooth blurred picture has
+                // hardly any steps inside)
+                // a hole in a grid: row neighbours both sides, and pictures
+                // of its size straight above and below it
+                let inner = n > 0 && n < n_last as isize;
+                let stacked = |up: bool| {
+                    tk.iter().any(|o| same(o, &r) && o.x0.abs_diff(r.x0) <= 4 && if up { o.y1 <= r.y0 && r.y0 - o.y1 <= mh } else { o.y0 >= r.y1 && o.y0 - r.y1 <= mh })
+                };
+                let hole = inner && stacked(true) && stacked(false);
+                if (drawn && (on * 10 >= n_px * 6 || held * 2 >= r.area() || hole)) || on * 10 >= n_px * 9 {
+                    kept.retain(|k| !inside.contains(&t(k)));
+                    kept.push(real);
+                    done.push(r);
+                    changed = true;
+                }
+            }
+            if changed {
+                break;
+            }
+        }
+        if !changed {
+            break;
+        }
+        done.clear();
+    }
+}
+
 /// Boxes: a top and a bottom horizontal segment, and vertical segments
 /// between them. Panes sharing a border (a grid) give one box per cell:
 /// neighbouring sides pair up. At each corner either the two edges meet
@@ -880,6 +991,60 @@ fn detect_with(img: &Image, earlier: Option<&Image>) -> (Vec<Area>, Timings) {
     };
     let all_found = found.clone();
     let mut found: Vec<Rect> = found.iter().copied().filter(|o| !found.iter().any(|i| snug(o, i))).collect();
+    // A cut piece is trimmed to what is drawn: a picture with a plain
+    // margin inside its border (a sky, a dark corner) loses it. A side moves
+    // out to a straight line within 32 px that runs along it (80 % of the
+    // side, not much past it) when the strip up to the line is plain, the
+    // 4 px beyond the line are plain too (the page; a neighbour across a gap
+    // would be busy picture) and the two differ in colour
+    let plain = |r: Rect| r.w() > 0 && r.h() > 0 && busy_sum.count(r) * 50 <= r.area();
+    let mean = |r: Rect| {
+        let mut c = [0usize; 3];
+        for y in r.y0..r.y1 {
+            for x in r.x0..r.x1 {
+                let p = img.at(x, y);
+                for k in 0..3 {
+                    c[k] += p[k] as usize;
+                }
+            }
+        }
+        let n = r.area().max(1);
+        [(c[0] / n) as u8, (c[1] / n) as u8, (c[2] / n) as u8]
+    };
+    let others: Vec<Rect> = all_found.iter().chain(images.iter()).copied().collect();
+    for p in images.iter_mut() {
+        let q = *p;
+        // beyond the line: the page, not another box or picture (one round
+        // this piece is fine: the panel it sits in)
+        let own = |strip: Rect, beyond: Rect| {
+            plain(strip)
+                && plain(beyond)
+                && step(mean(strip), mean(beyond)) >= EDGE
+                && !others.iter().any(|o| *o != q && o.overlaps(&beyond) && !o.holds(&q, 2))
+        };
+        let (pw, ph) = (q.w(), q.h());
+        let spans = |l: &Run, lo: usize, hi: usize, n: usize| l.a <= lo + n / 5 && l.b + n / 5 >= hi && l.b - l.a <= n + 32;
+        if let Some(l) = hs.iter().filter(|l| l.line + 1 < q.y0 && l.line + 33 >= q.y0 && l.line >= 4 && spans(l, q.x0, q.x1, pw)).max_by_key(|l| l.line)
+            && own(Rect { y0: l.end + 1, y1: q.y0, ..q }, Rect { y0: l.line - 4, y1: l.line, ..q })
+        {
+            p.y0 = l.line + 1;
+        }
+        if let Some(l) = hs.iter().filter(|l| l.line >= q.y1 && l.line < q.y1 + 32 && l.end + 5 < h && spans(l, q.x0, q.x1, pw)).min_by_key(|l| l.line)
+            && own(Rect { y0: q.y1, y1: l.line + 1, ..q }, Rect { y0: l.end + 1, y1: l.end + 5, ..q })
+        {
+            p.y1 = l.line + 1;
+        }
+        if let Some(l) = vs.iter().filter(|l| l.line + 1 < q.x0 && l.line + 33 >= q.x0 && l.line >= 4 && spans(l, q.y0, q.y1, ph)).max_by_key(|l| l.line)
+            && own(Rect { x0: l.end + 1, x1: q.x0, ..q }, Rect { x0: l.line - 4, x1: l.line, ..q })
+        {
+            p.x0 = l.line + 1;
+        }
+        if let Some(l) = vs.iter().filter(|l| l.line >= q.x1 && l.line < q.x1 + 32 && l.end + 5 < w && spans(l, q.y0, q.y1, ph)).min_by_key(|l| l.line)
+            && own(Rect { x0: q.x1, x1: l.line + 1, ..q }, Rect { x0: l.end + 1, x1: l.end + 5, ..q })
+        {
+            p.x1 = l.line + 1;
+        }
+    }
     let t3 = Instant::now();
     // A box with enough picture in it is a picture found by its edges
     // (a thumbnail, a cover), unless what is drawn inside stops short of
@@ -934,7 +1099,12 @@ fn detect_with(img: &Image, earlier: Option<&Image>) -> (Vec<Area>, Timings) {
         let inner: Vec<&Rect> = images
             .iter()
             .chain(&pictury)
-            .filter(|i| *i != r && i.area() >= 64 * 64 && i.x0 >= r.x0 + 6 && i.y0 >= r.y0 + 6 && i.x1 + 6 <= r.x1 && i.y1 + 6 <= r.y1)
+            .filter(|i| {
+                // inside it, with a margin of 6 px or more on three sides at
+                // least (a figure's photo can sit flush with its top)
+                let m = [i.x0 >= r.x0 + 6, i.y0 >= r.y0 + 6, i.x1 + 6 <= r.x1, i.y1 + 6 <= r.y1];
+                *i != r && i.area() >= 64 * 64 && r.holds(i, 0) && m.iter().filter(|&&v| v).count() >= 3
+            })
             .collect();
         if inner.is_empty() {
             return false;
@@ -979,9 +1149,52 @@ fn detect_with(img: &Image, earlier: Option<&Image>) -> (Vec<Area>, Timings) {
     // A picture is a leaf. Edge-found ones first (their sides are real),
     // biggest first; then the cut pieces that touch none of them (a piece
     // can run on past a picture when something links it to a neighbour)
+    let images_all = images.clone();
     let mut kept: Vec<Rect> = Vec::new();
 
-    let mut framed: Vec<Rect> = framed.iter().copied().filter(|o| !framed.iter().any(|i| i != o && o.holds(i, 0) && ring_plain(o, i))).collect();
+    // (a frame goes round: inset on three sides at least. A plain band
+    // along one or two sides is a frame only in the page's colour, the gap
+    // to a neighbour; in another colour it is part of the picture, a sky)
+    let round = |o: &Rect, i: &Rect| [i.x0 >= o.x0 + 2, i.y0 >= o.y0 + 2, i.x1 + 2 <= o.x1, i.y1 + 2 <= o.y1].iter().filter(|&&v| v).count() >= 3;
+    let page_band = |o: &Rect, i: &Rect| {
+        let (mut ring, mut n) = ([0usize; 3], 0usize);
+        for y in o.y0..o.y1 {
+            for x in o.x0..o.x1 {
+                if x >= i.x0 && x < i.x1 && y >= i.y0 && y < i.y1 {
+                    continue;
+                }
+                let p = img.at(x, y);
+                (0..3).for_each(|k| ring[k] += p[k] as usize);
+                n += 1;
+            }
+        }
+        // the page: 4 px round the outer box, where on screen
+        // (the median: neighbours' edges and text sit in that band too)
+        let g = Rect { x0: o.x0.saturating_sub(4), y0: o.y0.saturating_sub(4), x1: (o.x1 + 4).min(w), y1: (o.y1 + 4).min(h) };
+        let mut out: [Vec<u8>; 3] = Default::default();
+        for y in g.y0..g.y1 {
+            for x in g.x0..g.x1 {
+                if x >= o.x0 && x < o.x1 && y >= o.y0 && y < o.y1 {
+                    continue;
+                }
+                let p = img.at(x, y);
+                (0..3).for_each(|k| out[k].push(p[k]));
+            }
+        }
+        if n == 0 || out[0].is_empty() {
+            return false;
+        }
+        let page = out.map(|mut v| {
+            v.sort_unstable();
+            v[v.len() / 2]
+        });
+        step(ring.map(|v| (v / n) as u8), page) <= 6
+    };
+    let mut framed: Vec<Rect> = framed
+        .iter()
+        .copied()
+        .filter(|o| !framed.iter().any(|i| i != o && o.holds(i, 0) && ring_plain(o, i) && (round(o, i) || page_band(o, i))))
+        .collect();
     framed.sort_by_key(|r| std::cmp::Reverse(r.area()));
     images.sort_by_key(|r| std::cmp::Reverse(r.area()));
     let n_framed = framed.len();
@@ -1083,6 +1296,8 @@ fn detect_with(img: &Image, earlier: Option<&Image>) -> (Vec<Area>, Timings) {
             break;
         }
     }
+    fill_rows(&mut kept, &images_all, (&eh, &ev), &busy_sum, w, h, false);
+    fill_rows(&mut kept, &images_all, (&eh, &ev), &busy_sum, w, h, true);
     let mut areas: Vec<Area> = kept.iter().map(|&r| Area { kind: Kind::Image, r }).collect();
     // Boxes: none inside a picture or cutting across one (edges in the
     // picture's content); of near-duplicates (both sides of a 1 px border,
@@ -1108,6 +1323,15 @@ fn detect_with(img: &Image, earlier: Option<&Image>) -> (Vec<Area>, Timings) {
         if kept.iter().any(rest) {
             continue;
         }
+        // A box round one picture with only a plain ring (up to 32 px) is
+        // its card or the space between its neighbours, not an area of its
+        // own
+        let card = |k: &Rect| {
+            r.holds(k, 0) && k.x0 - r.x0 <= 32 && k.y0 - r.y0 <= 32 && r.x1 - k.x1 <= 32 && r.y1 - k.y1 <= 32 && ring_plain(&r, k)
+        };
+        if kept.iter().filter(|k| r.holds(k, 0)).count() == 1 && kept.iter().any(card) {
+            continue;
+        }
         areas.push(Area { kind: Kind::Box, r });
     }
     // A box that is just pictures packed together (85 % of it, two or
@@ -1120,6 +1344,24 @@ fn detect_with(img: &Image, earlier: Option<&Image>) -> (Vec<Area>, Timings) {
     let groups: Vec<Rect> = areas.iter().filter(|a| a.kind == Kind::Box && group(&a.r)).map(|a| a.r).collect();
     areas.retain(|a| a.kind != Kind::Box || !groups.iter().any(|g| *g != a.r && g.holds(&a.r, 2) && groups.contains(&a.r)));
     areas.sort_by_key(|a| a.r.area());
+    // Boxes sharing three sides with the fourth a few pixels off (a pane's
+    // own line and a scrollbar's or separator band's next to it) are one:
+    // the smallest, whose line is the pane's
+    let mut boxes_seen: Vec<Rect> = Vec::new();
+    areas.retain(|a| {
+        if a.kind != Kind::Box {
+            return true;
+        }
+        let r = a.r;
+        let twin = |k: &Rect| {
+            let d = [k.x0.abs_diff(r.x0), k.y0.abs_diff(r.y0), k.x1.abs_diff(r.x1), k.y1.abs_diff(r.y1)];
+            d.iter().filter(|&&v| v <= TOL).count() >= 3 && d.iter().all(|&v| v <= 8)
+        };
+        // (seen ones count, dropped or not: a chain of 6 px steps is one)
+        let dup = boxes_seen.iter().any(twin);
+        boxes_seen.push(r);
+        !dup
+    });
     let tm = Timings {
         edges: (t1 - t0).as_micros(),
         boxes: (t3 - t2).as_micros(),
@@ -1588,5 +1830,92 @@ mod tests {
         }
         let (areas, _) = detect(&img);
         assert!(areas.is_empty(), "{areas:?}");
+    }
+
+    #[test]
+    fn a_weak_cover_in_a_row_is_one_picture() {
+        // A dark photo on a dark page, split by a plain column (two photos
+        // in one cover): in a row of covers of its size, it is one picture
+        let mut img = canvas(1000, 260, BG);
+        let mut s = 99u32;
+        for i in 0..5 {
+            let r = Rect { x0: 20 + i * 190, y0: 40, x1: 190 + i * 190, y1: 210 };
+            if i != 2 {
+                photo(&mut img, r, i as u32 + 1);
+                continue;
+            }
+            for y in r.y0..r.y1 {
+                for x in r.x0..r.x1 {
+                    if (x - r.x0).abs_diff(85) < 6 {
+                        continue;
+                    }
+                    s ^= s << 13;
+                    s ^= s >> 17;
+                    s ^= s << 5;
+                    let n = (s % 14) as u8;
+                    put(&mut img, x, y, [BG[0] + n, BG[1] + n / 2, BG[2] + n]);
+                }
+            }
+        }
+        let (areas, _) = detect(&img);
+        let slot = Rect { x0: 400, y0: 40, x1: 570, y1: 210 };
+        assert!(find(&areas, Kind::Image, slot, 4), "{areas:?}");
+        assert!(!areas.iter().any(|a| a.kind == Kind::Image && slot.holds(&a.r, 0) && !a.r.near(&slot, 4)), "{areas:?}");
+    }
+
+    #[test]
+    fn a_flat_drawing_in_a_grid_hole_is_a_picture() {
+        // 4 x 3 photos, one inside three flat bars with page between them:
+        // its outline is mostly page, but the grid says it's one
+        let mut img = canvas(650, 400, BG);
+        for row in 0..3 {
+            for col in 0..4 {
+                let r = Rect { x0: 30 + col * 150, y0: 30 + row * 120, x1: 150 + col * 150, y1: 120 + row * 120 };
+                if (row, col) != (1, 1) {
+                    photo(&mut img, r, (row * 4 + col) as u32 + 1);
+                    continue;
+                }
+                for (k, c) in [[200, 60, 60], [60, 200, 60], [60, 60, 200]].iter().enumerate() {
+                    for y in r.y0..r.y1 {
+                        for x in r.x0 + 10 + k * 40..r.x0 + 30 + k * 40 {
+                            put(&mut img, x, y, *c);
+                        }
+                    }
+                }
+            }
+        }
+        let (areas, _) = detect(&img);
+        assert!(find(&areas, Kind::Image, Rect { x0: 180, y0: 150, x1: 300, y1: 240 }, 4), "{areas:?}");
+    }
+
+    #[test]
+    fn a_scrollbar_line_beside_a_side_makes_no_second_box() {
+        // A pane with a line 6 px in from its right side (a scrollbar's
+        // track): one box, not one per line
+        let mut img = canvas(400, 300, BG);
+        let pane = Rect { x0: 40, y0: 40, x1: 360, y1: 260 };
+        rounded(&mut img, pane, 0.0, [30, 30, 34], Some([90, 90, 96]));
+        for y in pane.y0..pane.y1 {
+            put(&mut img, 353, y, [90, 90, 96]);
+        }
+        let (areas, _) = detect(&img);
+        let n = areas.iter().filter(|a| a.kind == Kind::Box && a.r.x0.abs_diff(40) <= 2 && a.r.y0.abs_diff(40) <= 2 && a.r.y1.abs_diff(260) <= 2).count();
+        assert_eq!(n, 1, "{areas:?}");
+    }
+
+    #[test]
+    fn a_photo_keeps_its_plain_sky() {
+        // The top of the photo is plain sky: the picture still runs to its
+        // own top edge, not to where the detail starts
+        let mut img = canvas(500, 300, BG);
+        let r = Rect { x0: 100, y0: 60, x1: 400, y1: 210 };
+        photo(&mut img, r, 5);
+        for y in r.y0..r.y0 + 30 {
+            for x in r.x0..r.x1 {
+                put(&mut img, x, y, [150, 170, 200]);
+            }
+        }
+        let (areas, _) = detect(&img);
+        assert!(find(&areas, Kind::Image, r, 2), "{areas:?}");
     }
 }
