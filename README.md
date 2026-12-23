@@ -191,7 +191,7 @@ For pasting in any file type, Upload, OCR and the Noctalia theme sync, build the
 cd ~/.local/share/qsshot && cargo build --release
 ```
 
-Make sure `~/.local/bin` is on your `PATH`. The launcher also finds the repo when it sits in `~/.config/quickshell/HyprQuickFrame`.
+Make sure `~/.local/bin` is on your `PATH`. The launcher also finds the repo when it sits in `~/.config/quickshell/qsshot`.
 
 ### Nix
 
@@ -425,7 +425,7 @@ qsshot --ratio 9:16           # region locked to 9:16 (a phone story)
 qsshot -t -o --upscale auto   # region, upscaled if small, copy the text
 ```
 
-It finds Quickshell as `quickshell`, `qs` or `noctalia-qs`, and finds `shell.qml` next to itself, in `~/.config/quickshell/HyprQuickFrame`, or in `/usr/share/qsshot`. Set `QSS_DIR` if yours lives elsewhere.
+It finds Quickshell as `quickshell`, `qs` or `noctalia-qs`, and finds `shell.qml` next to itself, in `~/.config/quickshell/qsshot`, or in `/usr/share/qsshot`. Set `QSS_DIR` if yours lives elsewhere.
 
 ## Hyprland keybinds
 

@@ -39,7 +39,7 @@ Scope {
         const want = (Array.isArray(v) ? v.map(String) : String(v || "").split(/[\s,+]+/)).map((e) => e.trim().toLowerCase()).filter((e) => e.length > 0);
         for (const e of want) {
             if (hideableItems.indexOf(e) === -1)
-                console.warn("HyprQuickFrame: [gui] hide: can't hide", e);
+                console.warn("qsshot: [gui] hide: can't hide", e);
         }
         return want.filter((e) => hideableItems.indexOf(e) !== -1);
     }
@@ -177,7 +177,7 @@ Scope {
             return s;
 
         if (s !== "")
-            console.warn("HyprQuickFrame: unknown translate site", theme.translateSite, "- using google");
+            console.warn("qsshot: unknown translate site", theme.translateSite, "- using google");
         return "google";
     }
     readonly property string translateLanguage: {
@@ -186,7 +186,7 @@ Scope {
             return l;
 
         if (l !== "")
-            console.warn("HyprQuickFrame: bad translate language", theme.translateLanguage, "- using en");
+            console.warn("qsshot: bad translate language", theme.translateLanguage, "- using en");
         return "en";
     }
     // Upload to a temporary public host ([upload] in config.toml; Litterbox
@@ -436,7 +436,7 @@ Scope {
             return s;
 
         if (s !== "")
-            console.warn("HyprQuickFrame: unknown clipboard setting", c, "- using image");
+            console.warn("qsshot: unknown clipboard setting", c, "- using image");
         return "image";
     }
 
@@ -447,7 +447,7 @@ Scope {
         const ids = searchEngineList.map((e) => e.id);
         for (const e of want) {
             if (e !== "all" && ids.indexOf(e) === -1)
-                console.warn("HyprQuickFrame: unknown search engine", e);
+                console.warn("qsshot: unknown search engine", e);
         }
         const out = want.indexOf("all") !== -1 ? ids : ids.filter((id) => want.indexOf(id) !== -1);
         return out.length > 0 ? out : ["google"];
@@ -538,7 +538,7 @@ Scope {
             return s;
 
         if (s !== "")
-            console.warn("HyprQuickFrame: unknown upload expiry", e, "- using 24h");
+            console.warn("qsshot: unknown upload expiry", e, "- using 24h");
         return "24h";
     }
 
@@ -550,7 +550,7 @@ Scope {
             return Number(m[1]) + ":" + Number(m[2]);
 
         if (s !== "" && s !== "free")
-            console.warn("HyprQuickFrame: unknown ratio", r, "- using free");
+            console.warn("qsshot: unknown ratio", r, "- using free");
         return "free";
     }
 
@@ -617,7 +617,7 @@ Scope {
             return "TIFF";
 
         if (!/^[A-Z0-9]+$/.test(s)) {
-            console.warn("HyprQuickFrame: unknown save format", f, "- using JPEG");
+            console.warn("qsshot: unknown save format", f, "- using JPEG");
             return "JPEG";
         }
         return s;
@@ -1489,7 +1489,7 @@ qss_lens() {
     IFS=$qss_oifs; set +f
     [ -n "$qss_lok" ] || return 1
     if [ "$qss_ln" -gt 0 ]; then
-        notify-send -a HyprQuickFrame -t 10000 'Image search' "Press Ctrl+V in each page to search your screenshot: $qss_lens_paste_names"
+        notify-send -a qsshot -t 10000 'Image search' "Press Ctrl+V in each page to search your screenshot: $qss_lens_paste_names"
     fi
 }
 # Wait until every engine has had its paste (max 5 minutes)
@@ -1582,20 +1582,20 @@ qss_translate() {
     readonly property string editLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-edit").toString().replace(/^file:\/\//, ""))
     readonly property string ocrLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-ocr").toString().replace(/^file:\/\//, ""))
     readonly property string ocrFn: "qss_ocr() { "
-        + "notify-send -a HyprQuickFrame -t 4000 'Extracting text…' " + shellEscape("OCR with " + (theme.ocrModel || "deepseek-ocr:3b")) + "; "
+        + "notify-send -a qsshot -t 4000 'Extracting text…' " + shellEscape("OCR with " + (theme.ocrModel || "deepseek-ocr:3b")) + "; "
         + "qss_ocr_bin=" + shellEscape(root.ocrLocalBin) + "; "
         + "[ -x \"$qss_ocr_bin\" ] || qss_ocr_bin=$(command -v qss-ocr) || qss_ocr_bin=; "
-        + "if [ -z \"$qss_ocr_bin\" ]; then qss_o='qss-ocr not found. Run: cargo build --release (in the HyprQuickFrame folder)'; qss_rc=127; "
+        + "if [ -z \"$qss_ocr_bin\" ]; then qss_o='qss-ocr not found. Run: cargo build --release (in the qsshot folder)'; qss_rc=127; "
         + "else qss_o=$(QSS_OCR_PROVIDER=" + shellEscape(theme.ocrProvider) + " QSS_OCR_ENDPOINT=" + shellEscape(theme.ocrEndpoint)
         + " QSS_OCR_MODEL=" + shellEscape(theme.ocrModel) + " QSS_OCR_PROMPT=" + shellEscape(theme.ocrPrompt)
         + " QSS_OCR_API_KEY_ENV=" + shellEscape(theme.ocrApiKeyEnv) + " QSS_OCR_TIMEOUT=" + shellEscape(theme.ocrTimeout)
         + " QSS_OCR_TIDY=" + (theme.ocrTidy ? "true" : "false")
         + " \"$qss_ocr_bin\" \"$1\" 2>&1); qss_rc=$?; fi; "
-        + "if [ $qss_rc -ne 0 ]; then notify-send -u critical -a HyprQuickFrame 'OCR failed' \"$qss_o\"; "
-        + "elif [ -z \"$qss_o\" ]; then notify-send -a HyprQuickFrame 'No text found' \"$([ -z \"$qss_ocr_copy\" ] || echo 'The image is copied instead')\"; "
+        + "if [ $qss_rc -ne 0 ]; then notify-send -u critical -a qsshot 'OCR failed' \"$qss_o\"; "
+        + "elif [ -z \"$qss_o\" ]; then notify-send -a qsshot 'No text found' \"$([ -z \"$qss_ocr_copy\" ] || echo 'The image is copied instead')\"; "
         + "else qss_ocr_ok=1; qss_ocr_title='Text found'; "
         + "if [ -n \"$qss_ocr_copy\" ]; then qss_ocr_copy_text && qss_ocr_title='Text copied'; fi; "
-        + "notify-send -a HyprQuickFrame \"$qss_ocr_title\" \"$(printf '%s' \"$qss_o\" | head -c 240)\"; fi; }; "
+        + "notify-send -a qsshot \"$qss_ocr_title\" \"$(printf '%s' \"$qss_o\" | head -c 240)\"; fi; }; "
         // After Lens's pastes, put the text on the clipboard
         + "qss_ocr_copy_text() { qss_lens_wait; printf '%s' \"$qss_o\" | wl-copy --type text/plain && qss_ocr_copied=1; }; "
 
@@ -2047,8 +2047,8 @@ qss_notify() {
     [ -n "$qss_title" ] || qss_title="Screenshot"
     if [ -s "$qss_dir/$qss_focus.out" ]; then
         qss_p=$(cat "$qss_dir/$qss_focus.out")
-        notify-send -a HyprQuickFrame -i "$qss_p" -h "string:image-path:$qss_p" "$qss_title" "$qss_body"
-    else notify-send -a HyprQuickFrame "$qss_title" "$qss_body"; fi
+        notify-send -a qsshot -i "$qss_p" -h "string:image-path:$qss_p" "$qss_title" "$qss_body"
+    else notify-send -a qsshot "$qss_title" "$qss_body"; fi
 }
 qss_linger() { if [ -n "$qss_shared_tmp" ]; then sleep 3; fi; }
 `
@@ -2163,7 +2163,7 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
             for (const w of overlayVariants.instances) {
                 if (w && w.isReady) return;
             }
-            console.error("HyprQuickFrame: screencopy never produced a frame; exiting.");
+            console.error("qsshot: screencopy never produced a frame; exiting.");
             Qt.quit();
         }
     }

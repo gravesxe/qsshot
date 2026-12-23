@@ -385,7 +385,7 @@ find_shell_dir() {
     for d in \
         "${QSS_DIR:-}" \
         "$here/.." \
-        "${XDG_CONFIG_HOME:-${HOME:-}/.config}/quickshell/HyprQuickFrame" \
+        "${XDG_CONFIG_HOME:-${HOME:-}/.config}/quickshell/qsshot" \
         /usr/share/qsshot \
         /usr/local/share/qsshot; do
         if [ -n "$d" ] && [ -f "$d/shell.qml" ]; then
