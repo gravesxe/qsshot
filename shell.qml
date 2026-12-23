@@ -2321,6 +2321,7 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
 
         FreezeScreen {
             id: overlay
+            WlrLayershell.namespace: "qsshot"
 
             required property var modelData
             property bool isFocused: modelData.name === root.activeScreenName
