@@ -236,7 +236,7 @@ fn merge(mut rs: Vec<Run>) -> Vec<Run> {
     let mut out: Vec<Run> = Vec::new();
     for r in rs {
         if let Some(m) = out.iter_mut().rev().take(64).find(|m| {
-            r.line >= m.line && r.line - m.end <= 2 && r.a.abs_diff(m.a) <= TOL && r.b.abs_diff(m.b) <= TOL
+            r.line >= m.line && r.line <= m.end + 2 && r.a.abs_diff(m.a) <= TOL && r.b.abs_diff(m.b) <= TOL
         }) {
             m.a = m.a.min(r.a);
             m.b = m.b.max(r.b);
@@ -1611,6 +1611,16 @@ fn windows() -> Vec<(f64, f64, f64, f64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The third run sorts after the second (another a / 8 bucket) but lies
+    /// inside the segment the first two made
+    #[test]
+    fn merge_takes_a_run_inside_a_segment() {
+        let run = |line, a| Run { line, end: line, a, b: 100 };
+        let out = merge(vec![run(10, 7), run(12, 7), run(11, 8)]);
+        assert_eq!(out.len(), 1);
+        assert_eq!((out[0].line, out[0].end, out[0].a, out[0].b), (10, 12, 7, 100));
+    }
 
     fn canvas(w: usize, h: usize, c: [u8; 3]) -> Image {
         Image { w, h, px: c.iter().copied().cycle().take(w * h * 3).collect() }
