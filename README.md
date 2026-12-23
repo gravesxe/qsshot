@@ -844,6 +844,8 @@ Models:
 
 `deepseek-ocr:3b` is the default. It is small, fast and good at LaTeX. It only follows its own fixed prompts, so code comes out as plain lines, and it sometimes adds headings that aren't there.
 
+If the GPU is too full for Ollama to read the image, OCR tries once more with the model in system RAM. That is slower (about 20 seconds with `deepseek-ocr:3b` on an RTX 5070 PC).
+
 A general vision model such as `qwen2.5vl` or `gemma3` works too. With `prompt = "auto"` it asks for plain text only, code in fenced blocks, maths as LaTeX and tables as Markdown. It is slower and heavier, but the formatting is better.
 
 Output is cleaned on every model. Maths becomes `$...$` / `$$...$$`, an outer code fence is stripped, and runaway repeated lines are cut.

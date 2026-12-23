@@ -161,6 +161,12 @@ fn text_of(v: Option<&Value>, what: &str) -> Result<String, Fail> {
     }
 }
 
+/// Ollama's error when the image encoder fails, mostly for lack of VRAM: it
+/// fits the model's layers to the GPU without leaving room for that step.
+fn image_step_failed(detail: &str) -> bool {
+    detail.contains("failed to process mtmd chunk")
+}
+
 fn ask_ollama(
     c: &Client,
     endpoint: &str,
@@ -181,10 +187,18 @@ fn ask_ollama(
         payload["think"] = json!(false); // skip reasoning on thinking models
     }
     let url = format!("{}/api/chat", endpoint.trim_end_matches('/'));
-    let data = match c.post(&url, &payload, &[]) {
+    let reply = match c.post(&url, &payload, &[]) {
         // Older ollama or a model without thinking support may reject "think".
         Err(Fail::Http(400, _)) if payload.get("think").is_some() => {
             payload.as_object_mut().unwrap().remove("think");
+            c.post(&url, &payload, &[])
+        }
+        r => r,
+    };
+    let data = match reply {
+        // Model layers off the GPU leave room there for the image encoder.
+        Err(Fail::Http(500, detail)) if image_step_failed(&detail) => {
+            payload["options"]["num_gpu"] = json!(0);
             c.post(&url, &payload, &[])?
         }
         r => r?,
@@ -568,6 +582,14 @@ mod tests {
             pick_prompt("deepseek-ocr", "one\\ntwo"),
             ("one\ntwo".into(), false)
         );
+    }
+
+    #[test]
+    fn image_step_error() {
+        assert!(image_step_failed(
+            r#"{"error":"llama-server chat error: map[code:500 message:failed to process mtmd chunk type:server_error]"}"#
+        ));
+        assert!(!image_step_failed(r#"{"error":"model not found"}"#));
     }
 
     #[test]
