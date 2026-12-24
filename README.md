@@ -355,6 +355,9 @@ programs.qsshot.settings = {
     radius = 0;                       # 0 = off, pixels, "50%" (of the short side) or "auto" (Hyprland's rounding)
     fill = "dynamic";                 # behind them in jpeg, bmp, ...: "dynamic" (black or white) or "#000000"
     appliesTo = [ "all" ];            # "region" "window" "screen" "all-monitors" "all-separate", or [ "all" ]
+    matchSelection = true;            # false: the selection box always uses borderRadius
+    selectionMin = "borderRadius";    # smallest box radius while it matches: "borderRadius" or pixels
+    selectionMax = 0;                 # largest, 0 = no limit
   };
 
   upscale = {
@@ -733,13 +736,19 @@ radius = 0
 fill = "dynamic"
 # "region", "window", "screen", "all-monitors", "all-separate", or "all"
 appliesTo = ["all"]
+# The selection box shows the screenshot's corners. false: always borderRadius
+matchSelection = true
+# Limits for the box while it matches, in pixels: "borderRadius" or a number
+selectionMin = "borderRadius"
+# 0 = no limit
+selectionMax = 0
 ```
 
 Cuts the corners of the finished screenshot round. `radius` is in pixels at the screen's size, so an upscaled image keeps the same look. It never goes past half the shorter side: there a square becomes a circle and anything else a pill. `"50%"` always gives that. `"auto"` uses Hyprland's own rounding (`decoration:rounding`), so a window comes out without bits of wallpaper in its corners. It reads the global value, not window rules.
 
 The cut-off part is transparent. JPG, BMP and other types that can't do that (or do it badly) get `fill` behind the corners instead. `"dynamic"` picks black or white, whichever stands out more from the image near its corners. The file type never changes because of this. With JPG, the clipboard's PNG still has transparent corners, but apps that paste the file (Discord) show the fill.
 
-The selection box shows the same corners while you pick. With `radius = 0`, or for a kind of capture not in `appliesTo`, it keeps its normal look (`borderRadius`). OCR reads the image before the cut, so no text is lost.
+The selection box shows the same corners while you pick, but never less than `selectionMin` or more than `selectionMax`. These limits only change the box, not the screenshot. `selectionMin` starts at `borderRadius` (10), so the box stays rounded when the screenshot is square. Set `selectionMin = 0` to see the exact corners, square ones included. Set `matchSelection = false` to give the box and the screenshot separate corners: the box then always uses `borderRadius`, and doesn't show what a big `radius` cuts off. OCR reads the image before the cut, so no text is lost.
 
 `--corners 24` (or `QSS_CORNERS=24`) sets the radius for one run. It then applies whatever `appliesTo` says; `--corners off` turns it off. There is no button.
 

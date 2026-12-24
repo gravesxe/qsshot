@@ -182,6 +182,18 @@ Scope {
         const c = Qt.color(v);
         return "#" + [c.r, c.g, c.b].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
     }
+    // The selection box shows the screenshot's corners (false: borderRadius)
+    readonly property bool cornersMatchSelection: _bool("cornersMatchSelection", true)
+    // Limits for the matched box, in pixels. Min: anything but a number
+    // ("borderRadius", the default) = borderRadius. Max: 0 = no limit
+    readonly property real cornersSelectionMin: {
+        const v = parseFloat(_get("cornersSelectionMin", "borderRadius"));
+        return v >= 0 ? v : borderRadius;
+    }
+    readonly property real cornersSelectionMax: {
+        const v = parseFloat(_get("cornersSelectionMax", 0));
+        return v > 0 ? v : Infinity;
+    }
     readonly property var cornersAppliesTo: [].concat(source.cornersAppliesTo !== undefined ? source.cornersAppliesTo : ["all"]).map((x) => String(x).trim().toLowerCase())
     readonly property bool saveRandomName: _bool("saveRandomName", false)
     // [search] engines: list of engine ids (see searchEngineList in shell.qml),

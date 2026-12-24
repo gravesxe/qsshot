@@ -367,13 +367,15 @@ Scope {
         return on ? cornerRadius : "0";
     }
 
-    // Rounding of the selection box: what the image will get, or the
-    // normal look (borderRadius) when its corners aren't cut
+    // Rounding of the selection box: what the image will get (0 = square),
+    // kept within [corners] selectionMin and selectionMax, or borderRadius
+    // with matchSelection off
     function boxRadius(kind, w, h) {
-        const c = cornersFor(kind), half = Math.max(0, Math.min(w, h) / 2);
-        if (c === "0")
+        if (!theme.cornersMatchSelection)
             return theme.borderRadius;
-        return Math.min(half, c.endsWith("%") ? parseFloat(c) / 50 * half : Number(c));
+        const c = cornersFor(kind), half = Math.max(0, Math.min(w, h) / 2);
+        const r = c.endsWith("%") ? parseFloat(c) / 50 * half : Number(c);
+        return Math.min(half, theme.cornersSelectionMax, Math.max(theme.cornersSelectionMin, r));
     }
 
     Process {

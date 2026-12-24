@@ -8,7 +8,7 @@ accent = "#58a6ff"
 accentText = "#0d1117"
 # Dim overlay opacity when selecting (0.0 - 1.0)
 dimOpacity = 0.6
-# Corner radius on selection outline
+# Corner radius on selection outline ([corners] matchSelection can override it)
 borderRadius = 10
 # Selection outline thickness
 outlineThickness = 2
@@ -333,8 +333,7 @@ palette = [
 #   "50%":   share of the shorter side; 50% is a full circle on a square, a
 #            pill on anything else (no radius goes past that)
 #   "auto":  Hyprland's window rounding (decoration:rounding)
-# While you pick, the selection box shows the same corners; with 0 it keeps
-# borderRadius. --corners sets it for one run, for any kind of capture.
+# --corners sets it for one run, for any kind of capture.
 radius = 0
 # Behind the corners in types without transparency: "dynamic" (black or
 # white, whichever stands out more from the image near its corners) or a
@@ -343,6 +342,18 @@ fill = "dynamic"
 # Which captures get it: any of "region", "window", "screen",
 # "all-monitors" (one image), "all-separate" (one per monitor), or "all"
 appliesTo = ["all"]
+# true: the selection box (region and window) shows the corners the
+# screenshot will get, within the two limits below.
+# false: the box always uses borderRadius, so it doesn't show what a big
+# radius cuts off.
+matchSelection = true
+# Smallest and largest radius of the box while it matches, in pixels. Only
+# the box: the screenshot always gets the radius above.
+# selectionMin: "borderRadius" (the borderRadius at the top of this file) or
+# a number. 0 = no limit, so a square screenshot gets a square box.
+selectionMin = "borderRadius"
+# selectionMax: 0 = no limit. If it is below selectionMin, it wins.
+selectionMax = 0
 
 [upscale]
 # Make small screenshots bigger and sharper with Upscayl's AI upscaler
