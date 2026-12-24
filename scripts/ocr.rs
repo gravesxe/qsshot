@@ -83,18 +83,48 @@ fn env_or(name: &str, default: &str) -> String {
     }
 }
 
-/// Returns the prompt and whether it is a dedicated OCR model's fixed prompt.
-fn pick_prompt(model: &str, configured: &str) -> (String, bool) {
-    if !configured.is_empty() && configured.to_lowercase() != "auto" {
-        return (configured.replace("\\n", "\n"), false);
-    }
+/// The fixed prompt, if the model is a dedicated OCR model.
+fn ocr_prompt(model: &str) -> Option<&'static str> {
     let base = model.rsplit('/').next().unwrap_or("").to_lowercase();
-    for (family, prompt) in OCR_MODEL_PROMPTS {
-        if base.starts_with(family) {
-            return (prompt.to_string(), true);
-        }
+    OCR_MODEL_PROMPTS
+        .iter()
+        .find(|(family, _)| base.starts_with(family))
+        .map(|(_, prompt)| *prompt)
+}
+
+fn pick_prompt(model: &str, configured: &str) -> String {
+    if !configured.is_empty() && configured.to_lowercase() != "auto" {
+        return configured.replace("\\n", "\n");
     }
-    (GENERAL_PROMPT.to_string(), false)
+    ocr_prompt(model).unwrap_or(GENERAL_PROMPT).to_string()
+}
+
+/// The Ollama API path and request. A dedicated OCR model gets a raw prompt:
+/// deepseek-ocr ships no chat template, so /api/chat wraps it in a generic one
+/// it was never trained on, and it answers with junk or loops.
+fn ollama_request(model: &str, prompt: &str, image_b64: &str) -> (&'static str, Value) {
+    let (path, mut payload) = if ocr_prompt(model).is_some() {
+        let prompt = format!("[img-0]\n{prompt}");
+        (
+            "api/generate",
+            json!({"prompt": prompt, "images": [image_b64], "raw": true}),
+        )
+    } else {
+        (
+            "api/chat",
+            json!({
+                "messages": [{"role": "user", "content": prompt, "images": [image_b64]}],
+                "think": false, // skip reasoning on thinking models
+            }),
+        )
+    };
+    payload["model"] = json!(model);
+    payload["stream"] = json!(false);
+    payload["keep_alive"] = json!("5m");
+    // Deterministic transcription; cap output so a looping model ends.
+    payload["options"] =
+        json!({"temperature": 0, "top_p": 1, "num_predict": 4096, "num_ctx": 8192});
+    (path, payload)
 }
 
 fn parse_timeout(s: &str) -> f64 {
@@ -173,20 +203,9 @@ fn ask_ollama(
     model: &str,
     prompt: &str,
     image_b64: &str,
-    ocr_model: bool,
 ) -> Result<String, Fail> {
-    let mut payload = json!({
-        "model": model,
-        "messages": [{"role": "user", "content": prompt, "images": [image_b64]}],
-        "stream": false,
-        "keep_alive": "5m",
-        // Deterministic transcription; cap output so a looping model ends.
-        "options": {"temperature": 0, "top_p": 1, "num_predict": 4096, "num_ctx": 8192},
-    });
-    if !ocr_model {
-        payload["think"] = json!(false); // skip reasoning on thinking models
-    }
-    let url = format!("{}/api/chat", endpoint.trim_end_matches('/'));
+    let (path, mut payload) = ollama_request(model, prompt, image_b64);
+    let url = format!("{}/{path}", endpoint.trim_end_matches('/'));
     let reply = match c.post(&url, &payload, &[]) {
         // Older ollama or a model without thinking support may reject "think".
         Err(Fail::Http(400, _)) if payload.get("think").is_some() => {
@@ -211,7 +230,8 @@ fn ask_ollama(
             if let Some(Value::String(err)) = obj.get("error") {
                 return Err(Fail::Reply(err.clone()));
             }
-            Ok(String::new())
+            // /api/generate answers in "response"
+            text_of(obj.get("response"), "response")
         }
         Some(Value::Object(m)) => text_of(m.get("content"), "message.content"),
         Some(other) => Err(Fail::Reply(format!("message is not an object: {other}"))),
@@ -441,7 +461,7 @@ fn run() -> Result<String, String> {
     };
     let endpoint = env_or("QSS_OCR_ENDPOINT", default);
     let model = env_or("QSS_OCR_MODEL", "deepseek-ocr:3b");
-    let (prompt, ocr_model) = pick_prompt(&model, &env_or("QSS_OCR_PROMPT", "auto"));
+    let prompt = pick_prompt(&model, &env_or("QSS_OCR_PROMPT", "auto"));
     let timeout = parse_timeout(&env_or("QSS_OCR_TIMEOUT", "120"));
     let tidy_text = !matches!(
         env_or("QSS_OCR_TIDY", "true").to_lowercase().as_str(),
@@ -453,7 +473,7 @@ fn run() -> Result<String, String> {
 
     let result = Client::new(&endpoint, timeout).and_then(|c| {
         if provider == "ollama" {
-            ask_ollama(&c, &endpoint, &model, &prompt, &image_b64, ocr_model)
+            ask_ollama(&c, &endpoint, &model, &prompt, &image_b64)
         } else {
             let key_env = env_or("QSS_OCR_API_KEY_ENV", "");
             // The key itself is used as-is (not trimmed).
@@ -571,17 +591,21 @@ mod tests {
     fn prompt_choice() {
         assert_eq!(
             pick_prompt("deepseek-ocr:3b", "auto"),
-            ("Convert the document to markdown.".into(), true)
+            "Convert the document to markdown."
         );
-        assert!(pick_prompt("hf.co/x/DeepSeek-OCR", "AUTO").1);
-        assert_eq!(
-            pick_prompt("qwen2.5vl:7b", "auto"),
-            (GENERAL_PROMPT.into(), false)
-        );
-        assert_eq!(
-            pick_prompt("deepseek-ocr", "one\\ntwo"),
-            ("one\ntwo".into(), false)
-        );
+        assert_eq!(pick_prompt("qwen2.5vl:7b", "auto"), GENERAL_PROMPT);
+        assert_eq!(pick_prompt("deepseek-ocr", "one\\ntwo"), "one\ntwo");
+    }
+
+    #[test]
+    fn ocr_models_skip_the_chat_template() {
+        let (path, p) = ollama_request("hf.co/x/DeepSeek-OCR", "Free OCR.", "aW1n");
+        assert_eq!(path, "api/generate");
+        assert_eq!(p["raw"], true);
+        assert_eq!(p["prompt"], "[img-0]\nFree OCR.");
+        let (path, p) = ollama_request("qwen2.5vl:7b", "x", "aW1n");
+        assert_eq!(path, "api/chat");
+        assert_eq!(p["think"], false);
     }
 
     #[test]
