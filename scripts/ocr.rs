@@ -120,7 +120,7 @@ fn ollama_request(model: &str, prompt: &str, image_b64: &str) -> (&'static str, 
     };
     payload["model"] = json!(model);
     payload["stream"] = json!(false);
-    payload["keep_alive"] = json!("5m");
+    payload["keep_alive"] = json!("1m");
     // Deterministic transcription; cap output so a looping model ends.
     payload["options"] =
         json!({"temperature": 0, "top_p": 1, "num_predict": 4096, "num_ctx": 8192});
