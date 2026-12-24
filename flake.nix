@@ -38,12 +38,12 @@
           fontconfig
         ];
 
-      # qss-ocr, qss-copy, qss-upload, qss-edit, qss-detect and qss-sync-theme (Cargo.toml, scripts/*.rs)
+      # qss-ocr, qss-copy, qss-upload, qss-edit, qss-detect, qss-qr and qss-sync-theme (Cargo.toml, scripts/*.rs)
       tools =
         pkgs:
         pkgs.rustPlatform.buildRustPackage {
           pname = "qsshot-tools";
-          version = "0.4.1";
+          version = "0.5.0";
           src = pkgs.lib.fileset.toSource {
             root = ./.;
             fileset = pkgs.lib.fileset.unions [
@@ -55,6 +55,7 @@
               ./scripts/upload.rs
               ./scripts/edit.rs
               ./scripts/detect.rs
+              ./scripts/qr.rs
               ./scripts/sync_theme.rs
             ];
           };
@@ -126,7 +127,7 @@
 
         default = pkgs.stdenv.mkDerivation {
           pname = "qsshot";
-          version = "0.4.1";
+          version = "0.5.0";
 
           src = pkgs.lib.cleanSourceWith {
             src = ./.;

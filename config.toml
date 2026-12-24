@@ -355,6 +355,13 @@ selectionMin = "borderRadius"
 # selectionMax: 0 = no limit. If it is below selectionMin, it wins.
 selectionMax = 0
 
+[qr]
+# Look for QR codes in region and window screenshots. If there is one, a
+# prompt shows it with its text and asks what to copy: what the Clipboard
+# button says, or the code's text. Codes are read on this computer and links
+# are never opened.
+enabled = true
+
 [upscale]
 # Make small screenshots bigger and sharper with Upscayl's AI upscaler
 # (upscayl-bin, Real-ESRGAN), before editing, saving, copying, image search

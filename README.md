@@ -20,6 +20,7 @@ a fully-featured Quickshell screenshot tool for Hyprland. you'll never need anot
 - upscale (off by default) makes small screenshots bigger and sharper with Upscayl's AI upscaler, before anything else uses them.
 - rounded corners (off by default) cut the finished screenshot's corners round, up to a full circle or pill, or to match Hyprland's windows.
 - edit, Temp, Share, Upload, Lens, OCR and Translate can all be on at once.
+- QR codes in a region or window screenshot are read (on your computer), and you choose whether to copy the screenshot or the code's text.
 - hover tips show a name and key after 1 second over icon buttons, then a description after 2 seconds.
 - edit draws arrows and boxes on the picked area before it is captured, with undo and redo. satty or gradia still work instead.
 - in region mode, panels, boxes and pictures under the pointer are outlined (found from the frozen screen's pixels, no AI). a click takes one, the mouse wheel steps out to what surrounds it, and drags snap to their edges.
@@ -48,7 +49,8 @@ a fully-featured Quickshell screenshot tool for Hyprland. you'll never need anot
 - `x`: upscale off, auto (small images only) or always, for this screenshot
 - `p`: hide or show the mouse cursor, for this screenshot
 - `g`: turn area detection on or off, for this screenshot (see [Area detection](#area-detection))
-- `esc` / `q`: quit
+- `1` / `2` / `3`: answer the QR code prompt (see [QR codes](#qr-codes))
+- `esc` / `q`: quit (in the QR code prompt: go back)
 
 Every option is also on the bar at the bottom. An active action shows as a coloured pill. Click the pill to turn it off.
 
@@ -58,7 +60,7 @@ In region mode, a drag can start on one monitor and end on another. Parts of the
 
 Every capture goes through the same steps:
 
-1. **Capture** into a private temp directory (`mktemp -d` under `$XDG_RUNTIME_DIR`, or `/tmp` if that is unset). It is deleted on exit.
+1. **Capture** into a private temp directory (`mktemp -d` under `$XDG_RUNTIME_DIR`, or `/tmp` if that is unset). It is deleted on exit. A region or window is checked for QR codes here, before anything else happens to it (see [QR codes](#qr-codes)).
 2. **Upscale** (optional) with upscayl-bin, if the image is small or Upscale is set to always (see [Upscale](#upscale)). Every later step gets the bigger image.
 3. **Edit** (optional): the shapes you drew on the area are drawn into the image (see [Edit](#edit)). With `annotationTool = "satty"` the image opens in satty instead: copy or press Enter to keep the result, or `ctrl + S` to save. Closing satty without either drops that image.
 4. **Corners** (optional) are cut round (see [Rounded corners](#rounded-corners)). Everything after this gets the rounded image, except OCR, which reads the square one.
@@ -163,6 +165,7 @@ Temp keeps nothing in `~/Pictures`. Upload, Lens and OCR still work with Temp; t
 12. A vision model and the `qss-ocr` helper (optional, for OCR). Build the helper with `cargo build --release` in the repo (the Nix package ships it). For the default, install [Ollama](https://ollama.com) 0.13 or newer, then run `ollama pull deepseek-ocr:3b`.
 13. `upscayl-bin` (optional, for Upscale): the `upscayl-ncnn` package (nixpkgs; the Nix package ships it), or the one inside the Upscayl app. Needs a Vulkan GPU driver.
 14. The `qss-detect` helper (optional, for [Area detection](#area-detection)). Built with the others.
+15. The `qss-qr` helper (optional, for [QR codes](#qr-codes)). Built with the others.
 
 ## Installation
 
@@ -359,6 +362,8 @@ programs.qsshot.settings = {
     selectionMin = "borderRadius";    # smallest box radius while it matches: "borderRadius" or pixels
     selectionMax = 0;                 # largest, 0 = no limit
   };
+
+  qr.enabled = true;                  # ask what to copy when a region or window has a QR code
 
   upscale = {
     mode = "off";                     # "off", "auto" or "always"
@@ -752,6 +757,28 @@ The selection box shows the same corners while you pick, but never less than `se
 
 `--corners 24` (or `QSS_CORNERS=24`) sets the radius for one run. It then applies whatever `appliesTo` says; `--corners off` turns it off. There is no button.
 
+### QR codes
+
+```toml
+[qr]
+# Look for QR codes in region and window screenshots. Default true.
+enabled = true
+```
+
+If a region or window screenshot has a QR code in it, a prompt shows the code and its text before anything is saved, copied or uploaded. It asks what should go on the clipboard:
+
+- `1`: what the Clipboard button says (Image, Path, None, ...), as if there was no code
+- `2`: the code's link or text
+- `esc`, `q` or right-click: go back to picking, with your options as they were. This screenshot is dropped. With Edit on, you go back to your drawing.
+
+The answer only changes the clipboard. Saving, Upload, Share and the rest go on as usual.
+
+With several codes, `2` copies every text in one go, one per line, and `3` copies each one on its own, so a clipboard history gets them all. The first code is copied last, so that is the one that pastes. The same text twice counts as one code.
+
+A text over 300 characters is not shown, but still copied in full. For a link, the prompt then shows the site it goes to. Codes are read by `qss-qr` on your computer, and links are never opened.
+
+Full screen and all-monitor screenshots are not checked. There is no button for this, only the config key.
+
 ### Upscale
 
 ```toml
@@ -950,7 +977,7 @@ Site and language are set in `config.toml` only. The text goes to the site in th
 - `QSS_OCR_PROVIDER`, `QSS_OCR_MODEL`, `QSS_OCR_ENDPOINT`, `QSS_OCR_PROMPT`, `QSS_OCR_API_KEY_ENV`, `QSS_OCR_TIMEOUT`, `QSS_OCR_TIDY`: override the `[ocr]` settings in `config.toml`
 - `QS_DISABLE_DMABUF=1`: fixes a blank overlay on Nvidia Vulkan (see Troubleshooting)
 
-These used to start with `HQF_` and the helper programs with `hqf-`. The old `HQF_` names still work; a `QSS_` one wins if both are set. The helpers are now `qss-ocr`, `qss-copy`, `qss-upload`, `qss-edit`, `qss-detect` and `qss-sync-theme`, so point a Noctalia hook or script that called `hqf-sync-theme` or `hqf-ocr` at the new name.
+These used to start with `HQF_` and the helper programs with `hqf-`. The old `HQF_` names still work; a `QSS_` one wins if both are set. The helpers are now `qss-ocr`, `qss-copy`, `qss-upload`, `qss-edit`, `qss-detect`, `qss-qr` and `qss-sync-theme`, so point a Noctalia hook or script that called `hqf-sync-theme` or `hqf-ocr` at the new name.
 
 ## Noctalia theme sync
 

@@ -244,6 +244,9 @@ Scope {
     readonly property string configuredClipboard: normaliseClipboard(root.qssEnv("CLIPBOARD") || theme.saveClipboard)
     property string chosenClipboard: ""
     readonly property string clipboardMode: {
+        // Picked at the QR prompt: qss_copy_qr copies, nothing else does
+        if (qrCopy.length > 0)
+            return "qr";
         // OCR defaults to Text, Upload to Link, also when on from the start
         let m = chosenClipboard || (ocrActive ? "text" : uploadActive ? "link" : configuredClipboard);
         if ((m === "link" && !uploadActive) || (m === "text" && !ocrActive))
@@ -393,6 +396,7 @@ Scope {
         }
     }
 
+    readonly property string clipboardLabel: copyPath ? "Path" : copyNone ? "None" : copyLink ? "Link" : copyText ? "Text" : "Image"
     readonly property bool copyPath: clipboardMode === "path"
     readonly property bool copyNone: clipboardMode === "none"
     readonly property bool copyLink: clipboardMode === "link"
@@ -453,7 +457,22 @@ Scope {
     property bool formatPicking: false
     // Any picker is open (file type or search engines): other keys and the
     // selection are paused meanwhile
-    readonly property bool picking: formatPicking || enginePicking || ratioPicking
+    readonly property bool picking: formatPicking || enginePicking || ratioPicking || qrScanning || qrPrompting
+    // QR codes ([qr] enabled): a region or window shot is taken into qrDir
+    // and scanned (scanQr) before the pipeline runs. With a code in it the
+    // prompt asks what to copy; the pipeline then goes on with that same
+    // image. Escape at the prompt drops the shot and goes back.
+    property bool qrScanning: false
+    property bool qrPrompting: false
+    // startCapture's { images, dir }, waiting for the scan or the answer
+    property var qrPending: null
+    // Scratch dir with the scanned shot (0.png), "" = none
+    property string qrDir: ""
+    // [{ text, x, y, w, h }] in image pixels, from qss-qr
+    property var qrCodes: []
+    // Texts to copy instead of what the Clipboard pill says (one clipboard
+    // entry each); empty = the pill's choice
+    property var qrCopy: []
     property var pendingCapture: null
     property int pickerIndex: 0
     property int connectivityStatus: 0
@@ -784,9 +803,15 @@ Scope {
     // being the target path in ~/Pictures/Screenshots without an extension.
     // With format = "ask" the picker opens first (Temp too: the clipboard
     // gets the chosen format).
-    function startCapture(images, dir) {
+    // scanned: scanQr has been here already.
+    function startCapture(images, dir, scanned) {
         if (askFormat && !chosenFormat) {
             openPicker(images, dir);
+            return ;
+        }
+        if (!scanned && theme.qrEnabled && (images[0].kind === "region" || images[0].kind === "window")) {
+            qrPending = { "images": images, "dir": dir };
+            scanQr(!theme.freeze || stillDir === "");
             return ;
         }
         const ext = formatExt(saveFormat);
@@ -808,6 +833,97 @@ Scope {
         lastSavedBase = tempActive ? "" : focusedBase;
         lastSavedPath = tempActive ? "" : focusedBase + "." + ext;
         runCapture(buildPipeline(images, dir));
+    }
+
+    // Take the waiting shot into its own scratch dir and look for QR codes.
+    // First quietly from the stills, with the overlay still up. If that
+    // can't be done (freeze off, scaled monitor; exit 3), live: grim sees
+    // the screen, so the overlay's own parts must be gone first.
+    function scanQr(live) {
+        qrScanning = true;
+        capturing = live;
+        const grim = qrPending.images[0].grim;
+        // (named like the stills, so stillCmd sweeps one left by a crash)
+        qrProcess.live = live;
+        qrProcess.command = ["sh", "-c", root.cursorFns + root.pipelineFns + `
+qss_dir=$(mktemp -d "\${XDG_RUNTIME_DIR:-/tmp}/qsshot-still.qr.XXXXXX") || exit 1
+qss_kept=
+trap 'qss_cursor_show; [ -n "$qss_kept" ] || rm -rf "$qss_dir"' EXIT; trap 'exit 130' HUP INT TERM
+${stillVars()}
+` + (live ? `sleep 0.1; qss_capture 0 ${grim} || exit 1; qss_cursor_show` : `qss_still_cap "$qss_dir/0.png" ${grim} || exit 3`) + `
+qss_qb=${shellEscape(root.qrLocalBin)}
+[ -x "$qss_qb" ] || qss_qb=$(command -v qss-qr) || echo "qss-qr not found: QR codes are not detected (cargo build --release)" >&2
+qss_q=; [ -z "$qss_qb" ] || qss_q=$(timeout 10 "$qss_qb" "$qss_dir/0.png")
+qss_kept=1
+printf '%s\n%s\n' "$qss_dir" "\${qss_q:-[]}"
+`];
+        qrProcess.running = true;
+    }
+
+    // out: "DIR\nJSON"; "" = the scan failed, so just take the shot as usual
+    function qrScanned(out) {
+        const nl = out.indexOf("\n");
+        qrDir = nl > 0 ? out.slice(0, nl) : "";
+        let codes = [];
+        try {
+            codes = qrDir ? JSON.parse(out.slice(nl + 1)) : [];
+        } catch (e) {
+            console.warn("qsshot: bad qss-qr output:", e);
+        }
+        qrScanning = false;
+        if (codes.length === 0) {
+            finishQr();
+            return ;
+        }
+        qrCodes = codes;
+        capturing = false;
+        qrPrompting = true;
+    }
+
+    function finishQr() {
+        const p = qrPending;
+        qrPending = null;
+        qrPrompting = false;
+        qrCodes = [];
+        startCapture(p.images, p.dir, true);
+    }
+
+    // The prompt's answer: 1 = as the Clipboard pill says, 2 = the code's
+    // text (every code's, one per line), 3 = every code's as its own entry
+    function chooseQr(n) {
+        if (!qrPrompting || (n === 3 && qrCodes.length < 2))
+            return ;
+
+        const texts = qrCodes.map((c) => c.text);
+        qrCopy = n === 1 ? [] : n === 2 ? [texts.join("\n")] : texts;
+        finishQr();
+    }
+
+    // Back to picking (or to the editor, shapes and all), options untouched
+    function cancelQr() {
+        Quickshell.execDetached(["rm", "-rf", "--", qrDir]);
+        qrDir = "";
+        qrPending = null;
+        qrPrompting = false;
+        qrCodes = [];
+        if (editConfirmed) {
+            editConfirmed = false;
+            editing = true;
+        } else {
+            const r = allScreensRect();
+            regionSelection.clear(r.x, r.y);
+        }
+    }
+
+    // Shell variables that tell qss_capture where the shot comes from.
+    // With freeze it is cut from the stills the overlay shows (the patch
+    // only when the cursor is hidden). If grim has to capture the screen
+    // instead, the live cursor (the + of the overlay) is hidden with
+    // freeze, and without it whenever the cursor is hidden.
+    function stillVars() {
+        const useStills = theme.freeze && root.stillDir !== "";
+        const withPatch = useStills && !root.showCursor && root.patchRect;
+        return `qss_still=${useStills ? shellEscape(root.stillDir) : ""}; qss_still_pre=${root.showCursor || root.patchRect ? "c" : "n"}; qss_mons=${shellEscape(root.monitorTable())}; qss_patch=${withPatch ? shellEscape(root.patchRect.join(" ")) : ""}; qss_cap_hide=${theme.freeze || !root.showCursor ? 1 : ""}`;
     }
 
     function allScreensRect() {
@@ -900,17 +1016,15 @@ Scope {
                 break;
             }
         }
-        const s = [root.ocrFn + root.translateFn + root.lensFn + root.uploadFn + root.cursorFns + root.pipelineFns + root.scratchDirCmd, `qss_focus=${focus}; qss_pics=${shellEscape(dir)}; qss_lens_hold=${root.lensActive && (root.copyText || root.copyPath || root.copyLink) ? 1 : ""}; qss_ocr_copy=${root.copyText ? 1 : ""}; qss_expiry=${shellEscape(root.uploadExpiry)}`,
+        const s = [root.ocrFn + root.translateFn + root.lensFn + root.uploadFn + root.cursorFns + root.pipelineFns + root.scratchDirCmd(root.qrDir), `qss_focus=${focus}; qss_pics=${shellEscape(dir)}; qss_lens_hold=${root.lensActive && (root.copyText || root.copyPath || root.copyLink || root.qrCopy.length > 0) ? 1 : ""}; qss_ocr_copy=${root.copyText ? 1 : ""}; qss_expiry=${shellEscape(root.uploadExpiry)}`,
             `qss_fmt=${shellEscape(root.saveFormat)}; qss_ext=${shellEscape(formatExt(root.saveFormat))}; qss_quality=${Math.max(0, Math.min(100, Math.round(theme.saveQuality || 0)))}; qss_strip=${root.stripMetadata ? 1 : ""}; qss_opt=${theme.saveOptimise ? 1 : ""}; qss_mime=${shellEscape(formatMime(root.saveFormat))}; qss_copy_bin=${shellEscape(root.copyLocalBin)}; qss_edit_bin=${shellEscape(root.editLocalBin)}`];
-        // With freeze the shot is cut from the stills the overlay shows (the
-        // patch only when the cursor is hidden). If grim has to capture the
-        // screen instead, the live cursor (the + of the overlay) is hidden
-        // with freeze, and without it whenever the cursor is hidden.
-        const useStills = theme.freeze && root.stillDir !== "";
-        const withPatch = useStills && !root.showCursor && root.patchRect;
-        s.push(`qss_still=${useStills ? shellEscape(root.stillDir) : ""}; qss_still_pre=${root.showCursor || root.patchRect ? "c" : "n"}; qss_mons=${shellEscape(root.monitorTable())}; qss_patch=${withPatch ? shellEscape(root.patchRect.join(" ")) : ""}; qss_cap_hide=${theme.freeze || !root.showCursor ? 1 : ""}`);
-        for (let i = 0; i < images.length; i++)
-            s.push(`qss_capture ${i} ${images[i].grim}`);
+        s.push(stillVars());
+        // scanQr has taken the shot already: it is 0.png in the scratch dir
+        if (root.qrDir)
+            s.push("qss_has 0 && qss_ncap=1");
+        else
+            for (let i = 0; i < images.length; i++)
+                s.push(`qss_capture ${i} ${images[i].grim}`);
         s.push("qss_cursor_show");
         // Tells the overlay it may hide now (screenshotProcess stdout)
         s.push("echo qss:captured");
@@ -946,6 +1060,10 @@ Scope {
         // gradia alone keeps its old behaviour: a single capture is not copied
         if (root.clipboardMode === "image" && (!gradia || multi))
             s.push(`qss_copy ${focus} ${shellEscape(images[focus].dest)}`);
+        // Last code first, so the first one is what pastes
+        const copyQr = "qss_copy_qr " + root.qrCopy.map((t) => shellEscape(t)).reverse().join(" ");
+        if (root.qrCopy.length > 0)
+            s.push(copyQr);
         // Lossless shrink, before anything keeps a file (save, path, share);
         // with Temp and only the image copied nothing is kept, so skip it
         if (theme.saveOptimise && (!root.tempActive || root.copyPath || root.shareActive || root.uploadActive)) {
@@ -1008,6 +1126,8 @@ Scope {
         // back. In Text mode OCR does this wait itself and copies its text.
         if (root.lensActive && (root.copyPath || root.copyLink))
             s.push("qss_lens_restore");
+        if (root.lensActive && root.qrCopy.length > 0)
+            s.push(`if [ -n "$qss_lens_pid" ]; then qss_lens_wait; ${copyQr}; fi`);
         s.push("qss_linger");
         s.push("exit 0");
         return s.join("\n");
@@ -1031,7 +1151,8 @@ Scope {
             "base": `${dir}/screenshot-${timestamp}`,
             "focused": true,
             "width": Math.round(width),
-            "corners": cornersFor(kind)
+            "corners": cornersFor(kind),
+            "kind": kind
         }], dir);
     }
 
@@ -1443,7 +1564,7 @@ Scope {
         // meanwhile. Shrinking can take a second on a big screen too. Hidden
         // once the pipeline prints "qss:captured" (grim must see the overlay,
         // and hiding the cursor first can take up to ~1.5 s).
-        root.hideAfterCapture = (root.editActive && !root.editConfirmed) || root.shareActive || root.uploadActive || root.lensActive || root.ocrActive || theme.saveOptimise || root.upscaleMode !== "off";
+        root.hideAfterCapture = (root.editActive && !root.editConfirmed) || root.shareActive || root.uploadActive || root.lensActive || root.ocrActive || theme.saveOptimise || root.upscaleMode !== "off" || root.qrCopy.length > 1;
     }
 
     property bool hideAfterCapture: false
@@ -1518,8 +1639,11 @@ Scope {
     }
 
     // Private 0700 dir on tmpfs ($XDG_RUNTIME_DIR), removed when the script ends.
-    readonly property string scratchDirCmd: "qss_dir=$(mktemp -d \"${XDG_RUNTIME_DIR:-/tmp}/qsshot.XXXXXX\") || exit 1; "
-        + "trap 'qss_cursor_show; rm -rf \"$qss_dir\"' EXIT; trap 'exit 130' HUP INT TERM; "
+    // dir: take over this one (from scanQr) instead of making one.
+    function scratchDirCmd(dir) {
+        return (dir ? `qss_dir=${shellEscape(dir)}; ` : "qss_dir=$(mktemp -d \"${XDG_RUNTIME_DIR:-/tmp}/qsshot.XXXXXX\") || exit 1; ")
+            + "trap 'qss_cursor_show; rm -rf \"$qss_dir\"' EXIT; trap 'exit 130' HUP INT TERM; ";
+    }
 
     // qss_lens FILE URL...: put the image on the clipboard, open every image
     // search engine in the browser and ask the user to paste it (Ctrl+V).
@@ -1658,6 +1782,7 @@ qss_translate() {
     // qss-copy (scripts/clip.rs): a build in the repo wins over PATH, as for qss-ocr
     readonly property string copyLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-copy").toString().replace(/^file:\/\//, ""))
     readonly property string detectLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-detect").toString().replace(/^file:\/\//, ""))
+    readonly property string qrLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-qr").toString().replace(/^file:\/\//, ""))
     readonly property string editLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-edit").toString().replace(/^file:\/\//, ""))
     readonly property string ocrLocalBin: decodeURIComponent(Qt.resolvedUrl("target/release/qss-ocr").toString().replace(/^file:\/\//, ""))
     readonly property string ocrFn: "qss_ocr() { "
@@ -1935,6 +2060,15 @@ qss_copy_path() {
     [ -n "$qss_paths" ] || return 0
     printf '%s' "$qss_paths" | wl-copy --type text/plain && qss_copied=path
 }
+# qss_copy_qr TEXT...: put QR codes' texts on the clipboard, one entry
+# each, with a pause so a clipboard history sees every one
+qss_copy_qr() {
+    while [ $# -gt 0 ]; do
+        printf '%s' "$1" | wl-copy --type text/plain && qss_copied=qr
+        shift
+        [ $# -eq 0 ] || sleep 0.3
+    done
+}
 qss_lens_restore() {
     # Nothing to put back if no engine needed a paste (no hold ran)
     [ -n "$qss_lens_pid" ] || return 0
@@ -2107,7 +2241,7 @@ qss_notify() {
     qss_title=; qss_body=
     if [ "$qss_nsaved" -gt 1 ]; then qss_title="$qss_nsaved Screenshots Saved"; qss_note "Saved to $qss_pics"
     elif [ "$qss_nsaved" -eq 1 ]; then qss_title="Screenshot Saved"; qss_note "Saved to $qss_pics"; fi
-    if [ "$qss_fmt" != PNG ] && { [ "$qss_nsaved" -gt 0 ] || { [ -n "$qss_copied" ] && [ -z "$qss_ocr_copied" ]; }; }; then
+    if [ "$qss_fmt" != PNG ] && { [ "$qss_nsaved" -gt 0 ] || { [ -n "$qss_copied" ] && [ "$qss_copied" != qr ] && [ -z "$qss_ocr_copied" ]; }; }; then
         if [ "$qss_nsaved" -eq 0 ] && [ -n "$qss_copied_png" ]; then qss_note "Copied as PNG: qss-copy not found (cargo build --release)"
         elif [ -n "$qss_fmt_err" ]; then if qss_find_im; then qss_note "PNG used: ImageMagick could not write $qss_fmt"; else qss_note "PNG used: ImageMagick is not installed (needed for $qss_fmt)"; fi
         else qss_note "File type: $qss_ext"; fi
@@ -2128,6 +2262,9 @@ qss_notify() {
     elif [ "$qss_copied" = link ]; then
         if [ "$qss_nlinks" -gt 1 ]; then qss_note "$qss_nlinks links copied to clipboard"; else qss_note "Link copied to clipboard"; fi
         [ -n "$qss_title" ] || qss_title="Screenshot Uploaded"
+    elif [ "$qss_copied" = qr ]; then
+        qss_note "QR code text copied to clipboard"
+        [ -n "$qss_title" ] || qss_title="QR Code Copied"
     elif [ "$qss_copied" = path ]; then
         if [ "$qss_npaths" -gt 1 ]; then qss_note "$qss_npaths paths copied to clipboard"; else qss_note "Path copied to clipboard"; fi
         [ -n "$qss_title" ] || qss_title="Screenshot Path Copied"
@@ -2379,6 +2516,32 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
     }
 
     Process {
+        id: qrProcess
+
+        property bool live: false
+
+        // Prints only when it worked
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (this.text)
+                    root.qrScanned(this.text);
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if (this.text.trim())
+                    console.warn(this.text);
+            }
+        }
+        onExited: (code) => {
+            if (code === 3 && !live)
+                Qt.callLater(root.scanQr, true);
+            else if (code !== 0)
+                root.qrScanned("");
+        }
+    }
+
+    Process {
         id: savedFileCheck
 
         running: false
@@ -2564,6 +2727,10 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
                         root.cancelEngines();
                     else if (root.ratioPicking)
                         root.ratioPicking = false;
+                    else if (root.qrPrompting)
+                        root.cancelQr();
+                    else if (root.qrScanning)
+                        return ;
                     else if (root.editing && root.editTyping)
                         root.commitTyping();
                     else if (root.editing && root.editColourOpen)
@@ -2628,6 +2795,25 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
                 sequences: ["Return", "Enter"]
                 enabled: root.enginePicking
                 onActivated: root.confirmEngines()
+            }
+
+            // QR prompt keys (same reason as above)
+            Shortcut {
+                sequence: "1"
+                enabled: root.qrPrompting
+                onActivated: root.chooseQr(1)
+            }
+
+            Shortcut {
+                sequence: "2"
+                enabled: root.qrPrompting
+                onActivated: root.chooseQr(2)
+            }
+
+            Shortcut {
+                sequence: "3"
+                enabled: root.qrPrompting
+                onActivated: root.chooseQr(3)
             }
 
             // Ratio picker keys (same reason as above)
@@ -2924,7 +3110,7 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
                 visible: (root.mode === "region" || root.editing) && overlay.isReady && !root.capturing
                 // The picker is up on one monitor: no new selection on the others
                 enabled: !root.picking
-                showGuides: !root.editing
+                showGuides: !root.editing && !root.qrPrompting
                 holdLabel: root.editing
                 anchors.fill: parent
                 selection: regionSelection
@@ -3397,7 +3583,7 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
                     visible: root.shown("clipboard")
                     theme: overlay.themeRef
                     title: "Clipboard"
-                    label: root.copyPath ? "Path" : root.copyNone ? "None" : root.copyLink ? "Link" : root.copyText ? "Text" : "Image"
+                    label: root.clipboardLabel
                     tipKey: "C"
                     tipDescription: "Copy the image, the file's path as text, the upload's link (with Upload on), the OCR text (with OCR on), or nothing (save only; not with Temp or Lens). With Temp and Path the file is kept in /tmp. Click to switch; the default comes from config.toml."
                     onClicked: root.cycleClipboard()
@@ -3526,6 +3712,18 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
                     root.pickRatio(i);
                 }
                 onCancelled: root.ratioPicking = false
+            }
+
+            QrPrompt {
+                anchors.fill: parent
+                z: 100
+                visible: root.qrPrompting && overlay.isFocused
+                theme: overlay.themeRef
+                codes: root.qrCodes
+                image: root.qrDir ? "file://" + root.qrDir + "/0.png" : ""
+                clipboardLabel: root.clipboardLabel
+                onChosen: (n) => root.chooseQr(n)
+                onCancelled: root.cancelQr()
             }
 
             // Pointer tracking for the whole overlay. Attached to the window's

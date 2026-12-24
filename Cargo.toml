@@ -1,9 +1,9 @@
 [package]
 name = "qsshot-tools"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 license = "MIT"
-description = "Helper programs for qsshot: OCR, clipboard, upload, annotations, area detection and Noctalia theme sync"
+description = "Helper programs for qsshot: OCR, clipboard, upload, annotations, area detection, QR codes and Noctalia theme sync"
 publish = false
 
 # Sources live next to the QML in scripts/ so the repo layout stays flat.
@@ -28,6 +28,10 @@ name = "qss-detect"
 path = "scripts/detect.rs"
 
 [[bin]]
+name = "qss-qr"
+path = "scripts/qr.rs"
+
+[[bin]]
 name = "qss-sync-theme"
 path = "scripts/sync_theme.rs"
 
@@ -36,6 +40,7 @@ ab_glyph = "0.2"
 base64 = "0.22"
 libc = "0.2.191"
 regex = "1"
+rqrr = { version = "0.11.0", default-features = false }
 serde_json = "1"
 tiny-skia = "0.11"
 ureq = "2"

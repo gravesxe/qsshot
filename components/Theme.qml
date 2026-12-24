@@ -195,6 +195,8 @@ Scope {
         return v > 0 ? v : Infinity;
     }
     readonly property var cornersAppliesTo: [].concat(source.cornersAppliesTo !== undefined ? source.cornersAppliesTo : ["all"]).map((x) => String(x).trim().toLowerCase())
+    // [qr] enabled: look for QR codes in region and window shots
+    readonly property bool qrEnabled: _bool("qrEnabled", true)
     readonly property bool saveRandomName: _bool("saveRandomName", false)
     // [search] engines: list of engine ids (see searchEngineList in shell.qml),
     // or one string separated by commas. Normalised in shell.qml.
