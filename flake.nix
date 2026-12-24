@@ -43,7 +43,7 @@
         pkgs:
         pkgs.rustPlatform.buildRustPackage {
           pname = "qsshot-tools";
-          version = "0.5.0";
+          version = "0.5.1";
           src = pkgs.lib.fileset.toSource {
             root = ./.;
             fileset = pkgs.lib.fileset.unions [
@@ -127,7 +127,7 @@
 
         default = pkgs.stdenv.mkDerivation {
           pname = "qsshot";
-          version = "0.5.0";
+          version = "0.5.1";
 
           src = pkgs.lib.cleanSourceWith {
             src = ./.;

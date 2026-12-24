@@ -1,6 +1,6 @@
 [package]
 name = "qsshot-tools"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 license = "MIT"
 description = "Helper programs for qsshot: OCR, clipboard, upload, annotations, area detection, QR codes and Noctalia theme sync"

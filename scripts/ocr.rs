@@ -197,6 +197,12 @@ fn image_step_failed(detail: &str) -> bool {
     detail.contains("failed to process mtmd chunk")
 }
 
+/// The same failure from /api/generate (seen on Ollama 0.40): HTTP 200, an
+/// empty answer and done: false.
+fn unfinished(reply: &Value) -> bool {
+    reply.get("done") == Some(&Value::Bool(false))
+}
+
 fn ask_ollama(
     c: &Client,
     endpoint: &str,
@@ -214,14 +220,23 @@ fn ask_ollama(
         }
         r => r,
     };
-    let data = match reply {
-        // Model layers off the GPU leave room there for the image encoder.
-        Err(Fail::Http(500, detail)) if image_step_failed(&detail) => {
-            payload["options"]["num_gpu"] = json!(0);
-            c.post(&url, &payload, &[])?
-        }
-        r => r?,
+    let failed = match &reply {
+        Err(Fail::Http(500, detail)) => image_step_failed(detail),
+        Ok(data) => unfinished(data),
+        _ => false,
     };
+    let data = if failed {
+        // Model layers off the GPU leave room there for the image encoder.
+        payload["options"]["num_gpu"] = json!(0);
+        c.post(&url, &payload, &[])?
+    } else {
+        reply?
+    };
+    if unfinished(&data) {
+        return Err(Fail::Reply(
+            "the model could not read the image (is the GPU full?)".into(),
+        ));
+    }
     let obj = data
         .as_object()
         .ok_or_else(|| Fail::Reply(format!("expected a JSON object, got {data}")))?;
@@ -614,6 +629,8 @@ mod tests {
             r#"{"error":"llama-server chat error: map[code:500 message:failed to process mtmd chunk type:server_error]"}"#
         ));
         assert!(!image_step_failed(r#"{"error":"model not found"}"#));
+        assert!(unfinished(&json!({"response": "", "done": false})));
+        assert!(!unfinished(&json!({"response": "", "done": true})));
     }
 
     #[test]
