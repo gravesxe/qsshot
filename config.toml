@@ -324,6 +324,26 @@ palette = [
   "#af52de", "#ff2d55", "#ffffff", "#8e8e93", "#000000",
 ]
 
+[corners]
+# Round the corners of the finished screenshot. The cut-off part is
+# transparent, or filled (see fill) in file types without transparency
+# (jpeg, bmp, ...). OCR still reads the square image.
+#   0:       off
+#   24:      radius in pixels (at the screen's size; scaled with the image)
+#   "50%":   share of the shorter side; 50% is a full circle on a square, a
+#            pill on anything else (no radius goes past that)
+#   "auto":  Hyprland's window rounding (decoration:rounding)
+# While you pick, the selection box shows the same corners; with 0 it keeps
+# borderRadius. --corners sets it for one run, for any kind of capture.
+radius = 0
+# Behind the corners in types without transparency: "dynamic" (black or
+# white, whichever stands out more from the image near its corners) or a
+# colour such as "#000000"
+fill = "dynamic"
+# Which captures get it: any of "region", "window", "screen",
+# "all-monitors" (one image), "all-separate" (one per monitor), or "all"
+appliesTo = ["all"]
+
 [upscale]
 # Make small screenshots bigger and sharper with Upscayl's AI upscaler
 # (upscayl-bin, Real-ESRGAN), before editing, saving, copying, image search

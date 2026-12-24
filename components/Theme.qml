@@ -168,6 +168,21 @@ Scope {
     // [region] snap: drag corners snap to found edges (Ctrl: off)
     readonly property bool regionSnap: _bool("regionSnap", true)
     readonly property int regionMinSize: Math.max(0, Math.round(Number(_get("regionMinSize", 20))) || 0)
+    // [corners] section: rounded corners on the finished image. radius: 0,
+    // pixels, "N%" or "auto" (normalised in shell.qml)
+    readonly property string cornersRadius: String(_get("cornersRadius", 0))
+    // "dynamic", or "#rrggbb"
+    readonly property string cornersFill: {
+        const v = _get("cornersFill", "dynamic");
+        if (typeof v === "string" && !/^#[0-9a-fA-F]{6}$/.test(v)) {
+            if (v.trim().toLowerCase() !== "dynamic")
+                console.warn("qsshot: bad corner fill", v, "- using dynamic");
+            return "dynamic";
+        }
+        const c = Qt.color(v);
+        return "#" + [c.r, c.g, c.b].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
+    }
+    readonly property var cornersAppliesTo: [].concat(source.cornersAppliesTo !== undefined ? source.cornersAppliesTo : ["all"]).map((x) => String(x).trim().toLowerCase())
     readonly property bool saveRandomName: _bool("saveRandomName", false)
     // [search] engines: list of engine ids (see searchEngineList in shell.qml),
     // or one string separated by commas. Normalised in shell.qml.

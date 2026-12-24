@@ -9,7 +9,7 @@ VERSION="0.1.0"
 
 # The old HQF_* names (from before the rename to QSS_*) still work.
 for v in MODE ACTION FORMAT CLIPBOARD METADATA CURSOR ENGINES NAME EXPIRY \
-    RATIO UPSCALE SIZE_GRADIENT SIZE_GRADIENT_SPEED BAR DETECT DIR; do
+    RATIO UPSCALE SIZE_GRADIENT SIZE_GRADIENT_SPEED BAR DETECT CORNERS DIR; do
     eval "[ -n \"\${QSS_$v:-}\" ] || [ -z \"\${HQF_$v:-}\" ] || export QSS_$v=\"\$HQF_$v\""
 done
 
@@ -105,6 +105,11 @@ Save:
                        minEdge, 800 px) or always. Default: [upscale]
                        mode in config.toml (off). X in the overlay
                        cycles it for that screenshot only
+      --corners R      Round the image's corners: R in pixels, a share of
+                       the short side (50% = a circle or a pill), auto
+                       (Hyprland's window rounding) or off. For this run
+                       it applies to any capture. Default: [corners]
+                       radius in config.toml (0 = off)
       --size-gradient on|off
                        Colour bands in the size shown while you drag a
                        region. Default: [region] sizeGradient in
@@ -143,11 +148,12 @@ esc/q to quit.
 Environment:
   QSS_MODE, QSS_ACTION, QSS_FORMAT, QSS_CLIPBOARD, QSS_METADATA, QSS_CURSOR,
   QSS_ENGINES, QSS_NAME, QSS_EXPIRY, QSS_RATIO, QSS_UPSCALE,
-  QSS_SIZE_GRADIENT, QSS_SIZE_GRADIENT_SPEED, QSS_BAR, QSS_DETECT
+  QSS_SIZE_GRADIENT, QSS_SIZE_GRADIENT_SPEED, QSS_BAR, QSS_DETECT,
+  QSS_CORNERS
                          Same as --mode, --action, --format, --clipboard,
                          --metadata, --cursor, --engines, --name, --expiry,
                          --ratio, --upscale, --size-gradient,
-                         --size-gradient-speed, --bar and --detect.
+                         --size-gradient-speed, --bar, --detect and --corners.
                          Options win. The old HQF_* names still work.
   QSS_DIR                Directory holding shell.qml, if it is somewhere odd.
 
@@ -168,6 +174,7 @@ clipboard=""
 metadata=""
 cursor=""
 detect=""
+corners=""
 bar=""
 size_gradient=""
 size_gradient_speed=""
@@ -258,6 +265,18 @@ set_detect() {
         on|off) detect="$g" ;;
         *) die "bad detect '$1' (use: on or off)" ;;
     esac
+}
+
+set_corners() {
+    c=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+    case "$c" in
+        auto|off) corners="$c"; return ;;
+    esac
+    n=${c%\%}
+    case "$n" in
+        ''|*[!0-9.]*|*.*.*|.*|*.) die "bad corners '$1' (use pixels such as 24, 50%, auto or off)" ;;
+    esac
+    corners="$c"
 }
 
 set_bar() {
@@ -356,6 +375,8 @@ while [ $# -gt 0 ]; do
         --cursor=*) set_cursor "${1#*=}" ;;
         --detect) need_value "$1" $#; set_detect "$2"; shift ;;
         --detect=*) set_detect "${1#*=}" ;;
+        --corners) need_value "$1" $#; set_corners "$2"; shift ;;
+        --corners=*) set_corners "${1#*=}" ;;
         --bar) need_value "$1" $#; set_bar "$2"; shift ;;
         --bar=*) set_bar "${1#*=}" ;;
         --size-gradient) need_value "$1" $#; set_size_gradient "$2"; shift ;;
@@ -466,6 +487,7 @@ fi
 [ -z "$cursor" ] || export QSS_CURSOR="$cursor"
 [ -z "$bar" ] || export QSS_BAR="$bar"
 [ -z "$detect" ] || export QSS_DETECT="$detect"
+[ -z "$corners" ] || export QSS_CORNERS="$corners"
 [ -z "$engines" ] || export QSS_ENGINES="$engines"
 [ -z "$name" ] || export QSS_NAME="$name"
 [ -z "$expiry" ] || export QSS_EXPIRY="$expiry"
@@ -483,6 +505,7 @@ if [ "$dry_run" -eq 1 ]; then
     echo "QSS_CURSOR=${QSS_CURSOR:-}"
     echo "QSS_BAR=${QSS_BAR:-}"
     echo "QSS_DETECT=${QSS_DETECT:-}"
+    echo "QSS_CORNERS=${QSS_CORNERS:-}"
     echo "QSS_ENGINES=${QSS_ENGINES:-}"
     echo "QSS_NAME=${QSS_NAME:-}"
     echo "QSS_EXPIRY=${QSS_EXPIRY:-}"

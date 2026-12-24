@@ -94,8 +94,11 @@ Item {
     // selection, until a drag starts
     readonly property bool hoverShown: selection.hoverShown && !holdLabel
 
+    // The box on show: the found area, else the selection
+    readonly property vector4d shownRect: hoverShown ? Qt.vector4d(root.selection.hoverX - root.offsetX, root.selection.hoverY - root.offsetY, root.selection.hoverWidth, root.selection.hoverHeight) : Qt.vector4d(root.selectionX, root.selectionY, root.selectionWidth, root.selectionHeight)
+
     ShaderEffect {
-        property vector4d selectionRect: root.hoverShown ? Qt.vector4d(root.selection.hoverX - root.offsetX, root.selection.hoverY - root.offsetY, root.selection.hoverWidth, root.selection.hoverHeight) : Qt.vector4d(root.selectionX, root.selectionY, root.selectionWidth, root.selectionHeight)
+        property vector4d selectionRect: root.shownRect
         property real dimOpacity: root.dimOpacity
         property vector2d screenSize: Qt.vector2d(root.width, root.height)
         property real borderRadius: root.borderRadius

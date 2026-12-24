@@ -330,6 +330,67 @@ Scope {
     }
     property string chosenUpscale: ""
     readonly property string upscaleMode: chosenUpscale || configuredUpscale
+    // Rounded corners, cut out of the finished image: QSS_CORNERS (--corners)
+    // > [corners] radius. "0" (off), pixels at the screen's size, "N%" of
+    // the short side, or "auto" (Hyprland's own window rounding).
+    // Given for this run it applies to every kind of capture, else to those
+    // in [corners] appliesTo.
+    readonly property string envCorners: normaliseCorners(root.qssEnv("CORNERS") || "")
+    readonly property string configuredCorners: envCorners || normaliseCorners(theme.cornersRadius) || "0"
+    // decoration:rounding, read by roundingProcess for "auto"; -1 = not yet
+    property int hyprRounding: -1
+    readonly property string cornerRadius: configuredCorners === "auto" ? String(Math.max(0, hyprRounding)) : configuredCorners
+    readonly property bool cornersReady: configuredCorners !== "auto" || hyprRounding >= 0
+    readonly property var cornerKinds: ["region", "window", "screen", "all-monitors", "all-separate", "all"]
+    // Types whose files keep transparent corners; any other type gets
+    // [corners] fill behind them. BMP and PSD are left out: many programs
+    // ignore a BMP's alpha, and ImageMagick can't read its own PSD with one.
+    readonly property var alphaFormats: ["PNG", "WEBP", "AVIF", "JXL", "HEIC", "GIF", "TIFF", "QOI", "JP2", "TGA", "ICO", "EXR", "DDS", "XPM"]
+
+    function normaliseCorners(v) {
+        const e = String(v).trim().toLowerCase();
+        if (e === "off")
+            return "0";
+        if (e === "auto")
+            return e;
+        const m = e.match(/^(\d+(?:\.\d+)?)(%?)$/);
+        if (m)
+            return Number(m[1]) > 0 ? m[2] ? e : String(Math.max(1, Math.round(Number(m[1])))) : "0";
+        if (e !== "")
+            console.warn("qsshot: bad corner radius", v);
+        return "";
+    }
+
+    // The radius for one kind of capture ("0" = square)
+    function cornersFor(kind) {
+        const on = envCorners || theme.cornersAppliesTo.indexOf("all") !== -1 || theme.cornersAppliesTo.indexOf(kind) !== -1;
+        return on ? cornerRadius : "0";
+    }
+
+    // Rounding of the selection box: what the image will get, or the
+    // normal look (borderRadius) when its corners aren't cut
+    function boxRadius(kind, w, h) {
+        const c = cornersFor(kind), half = Math.max(0, Math.min(w, h) / 2);
+        if (c === "0")
+            return theme.borderRadius;
+        return Math.min(half, c.endsWith("%") ? parseFloat(c) / 50 * half : Number(c));
+    }
+
+    Process {
+        id: roundingProcess
+
+        running: theme.ready && root.configuredCorners === "auto" && root.hyprRounding < 0
+        command: ["sh", "-c", "timeout 2 hyprctl getoption decoration:rounding -j"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const m = this.text.match(/"int"\s*:\s*(\d+)/);
+                if (!m)
+                    console.warn("qsshot: could not read Hyprland's rounding; corners stay square");
+                root.hyprRounding = m ? Number(m[1]) : 0;
+            }
+        }
+    }
+
     readonly property bool copyPath: clipboardMode === "path"
     readonly property bool copyNone: clipboardMode === "none"
     readonly property bool copyLink: clipboardMode === "link"
@@ -860,6 +921,11 @@ Scope {
             for (let i = 0; i < images.length; i++)
                 s.push(`qss_upscale ${i}`);
         }
+        // The radius in the image's own pixels, before satty can crop it
+        for (let i = 0; i < images.length; i++) {
+            if (images[i].corners !== "0")
+                s.push(`qss_corner_size ${i} ${shellEscape(images[i].corners)} ${images[i].width}`);
+        }
         // Built-in editor: the shapes drawn on the overlay (one image).
         // Anything it can't take (All separate) still opens satty.
         if (root.editConfirmed && root.editArea) {
@@ -868,6 +934,12 @@ Scope {
         } else if (root.editActive && !gradia) {
             for (let i = 0; i < images.length; i++)
                 s.push(`qss_edit ${i}`);
+        }
+        // Last change to the pixels: everything after only converts or sends
+        if (images.some((im) => im.corners !== "0")) {
+            s.push(`qss_corner_fill=${shellEscape(root.alphaFormats.indexOf(root.saveFormat) !== -1 ? "" : theme.cornersFill)}`);
+            for (let i = 0; i < images.length; i++)
+                s.push(`qss_corners ${i}`);
         }
         // gradia alone keeps its old behaviour: a single capture is not copied
         if (root.clipboardMode === "image" && (!gradia || multi))
@@ -910,7 +982,7 @@ Scope {
                 return [e.url, root.uploadActive ? (e.byUrl || "") : "", e.name].map((x) => shellEscape(x)).join(" ");
             }).join(" "));
         if (root.ocrActive)
-            s.push(`if qss_has ${focus}; then qss_ocr "$(qss_path ${focus})"; fi`);
+            s.push(`if qss_has ${focus}; then qss_op="$qss_dir/${focus}.square.png"; [ -s "$qss_op" ] || qss_op=$(qss_path ${focus}); qss_ocr "$qss_op"; fi`);
         // Text mode, but no text: copy the image instead, so the clipboard
         // isn't left empty (or with only Lens's one-paste offers)
         if (root.copyText)
@@ -939,13 +1011,14 @@ Scope {
         return s.join("\n");
     }
 
-    function saveScreenshot(x, y, width, height, screenName) {
+    // kind: what is captured, a name from cornerKinds (for [corners])
+    function saveScreenshot(x, y, width, height, screenName, kind) {
         if (root.capturing || root.picking)
             return ;
 
         // Built-in editor: keep the area up to draw on first
         if (root.inlineEdit && !root.editConfirmed) {
-            startEditing(x, y, width, height, screenName);
+            startEditing(x, y, width, height, screenName, kind);
             return ;
         }
         const dir = screenshotsDir();
@@ -954,13 +1027,15 @@ Scope {
         startCapture([{
             "grim": "-g " + shellEscape(grimGeometry(x, y, width, height, screenName)),
             "base": `${dir}/screenshot-${timestamp}`,
-            "focused": true
+            "focused": true,
+            "width": Math.round(width),
+            "corners": cornersFor(kind)
         }], dir);
     }
 
-    function startEditing(x, y, width, height, screenName) {
+    function startEditing(x, y, width, height, screenName, kind) {
         const g = toGlobal(x, y, screenName);
-        root.editArea = { x: g.x, y: g.y, w: width, h: height, lx: x, ly: y, screen: screenName };
+        root.editArea = { x: g.x, y: g.y, w: width, h: height, lx: x, ly: y, screen: screenName, kind: kind };
         root.editOps = [];
         root.editPast = [];
         root.editFuture = [];
@@ -1037,7 +1112,7 @@ Scope {
         root.editColourOpen = false;
         root.editSizeOpen = false;
         root.editConfirmed = true;
-        saveScreenshot(a.lx, a.ly, a.w, a.h, a.screen);
+        saveScreenshot(a.lx, a.ly, a.w, a.h, a.screen, a.kind);
     }
 
     // Call before a change that undo should take back
@@ -1394,7 +1469,7 @@ Scope {
         focused = focused || overlays[0];
         root.instantFired = true;
         if (root.instantCapture === "screen")
-            saveScreenshot(0, 0, focused.modelData.width, focused.modelData.height, focused.modelData.name);
+            saveScreenshot(0, 0, focused.modelData.width, focused.modelData.height, focused.modelData.name, "screen");
         else if (root.instantCapture === "allCombined")
             captureAllCombined();
         else
@@ -1403,7 +1478,7 @@ Scope {
 
     function captureAllCombined() {
         const r = allScreensRect();
-        saveScreenshot(r.x, r.y, r.width, r.height, "*");
+        saveScreenshot(r.x, r.y, r.width, r.height, "*", "all-monitors");
     }
 
     // One image per monitor, all captured before any editing starts. Edit
@@ -1427,7 +1502,9 @@ Scope {
             images.push({
                 "grim": "-o " + shellEscape(s.name),
                 "base": `${dir}/screenshot-${timestamp}-${s.name}`,
-                "focused": false
+                "focused": false,
+                "width": s.width,
+                "corners": cornersFor("all-separate")
             });
         }
         if (images.length === 0)
@@ -1748,6 +1825,34 @@ qss_annotate_run() {
     [ -x "$qss_eb" ] || qss_eb=$(command -v qss-edit) || { qss_edit_err="qss-edit not found (cargo build --release)"; return 0; }
     qss_x=$("$qss_eb" "$qss_dir/$1.png" - < "$2" 2>&1) || qss_edit_err="\${qss_x:-qss-edit failed}"
 }
+# qss_corner_size I RADIUS W: note image I's corner radius in $qss_dir/I.corner,
+# in image pixels. RADIUS is at the screen's size, where the image is W
+# wide (it is bigger upscaled or on a scaled monitor); "N%" stays as it is.
+qss_corner_size() {
+    qss_has "$1" || return 0
+    case "$2" in
+        *%) echo "$2" > "$qss_dir/$1.corner" ;;
+        *) qss_png_size "$qss_dir/$1.png" && echo $((($2 * qss_iw + $3 / 2) / $3)) > "$qss_dir/$1.corner" ;;
+    esac
+}
+# qss_corners I: cut image I's corners round (qss-edit --corners). The square
+# image stays as I.square.png, for OCR. For a type without transparency
+# ($qss_corner_fill set), I.fill holds the colour qss_convert puts behind
+# them. On failure the image stays square and qss_corner_err says why.
+qss_corner_err=
+qss_corners() {
+    qss_has "$1" && [ -s "$qss_dir/$1.corner" ] || return 0
+    qss_eb=$qss_edit_bin
+    [ -x "$qss_eb" ] || qss_eb=$(command -v qss-edit) || { qss_corner_err="qss-edit not found (cargo build --release)"; return 0; }
+    # A link is enough: qss-edit writes a new file
+    ln -f "$qss_dir/$1.png" "$qss_dir/$1.square.png"
+    qss_x=$("$qss_eb" --corners "$qss_dir/$1.png" "$(cat "$qss_dir/$1.corner")" 2>&1) || { qss_corner_err="\${qss_x:-qss-edit failed}"; return 0; }
+    case "$qss_corner_fill" in
+        "") ;;
+        dynamic) echo "$qss_x" > "$qss_dir/$1.fill" ;;
+        *) echo "$qss_corner_fill" > "$qss_dir/$1.fill" ;;
+    esac
+}
 qss_edit() {
     qss_has "$1" || return 0
     qss_f="$qss_dir/$1.png"; qss_s="$qss_dir/$1.saved.png"
@@ -1839,12 +1944,14 @@ qss_lens_restore() {
 # (magick) or 6 (convert). The "FMT:" prefix picks the coder, whatever the
 # file is called. With $qss_strip, -strip drops all metadata (EXIF, XMP,
 # comments, profiles, and the dates ImageMagick itself writes into PNGs).
-# Fails if no ImageMagick is installed.
+# A SRC with rounded corners has its fill colour in "<SRC minus .png>.fill"
+# when the type has no transparency. Fails if no ImageMagick is installed.
 qss_im=
 qss_find_im() { [ -n "$qss_im" ] || qss_im=$(command -v magick || command -v convert); }
 qss_convert() {
     qss_find_im || return 1
     qss_sx=; [ -z "$qss_strip" ] || qss_sx=-strip
+    [ ! -s "\${1%.png}.fill" ] || qss_sx="$qss_sx -background $(cat "\${1%.png}.fill") -alpha remove -alpha off"
     # PNG with shrink on: fast zlib level 1 like grim (quality 15) unless
     # set; qss_shrink squeezes it afterwards, off the clipboard's path.
     # Without shrink, ImageMagick's default level keeps the file small.
@@ -2007,6 +2114,7 @@ qss_notify() {
     if [ "$qss_nup" -gt 1 ]; then qss_note "$qss_nup images upscaled \${qss_up_scale}x"
     elif [ "$qss_nup" -eq 1 ]; then qss_note "Upscaled \${qss_up_scale}x"; fi
     if [ -n "$qss_up_err" ]; then qss_note "Not upscaled: $qss_up_err"; fi
+    if [ -n "$qss_corner_err" ]; then qss_note "Corners not rounded: $qss_corner_err"; fi
     if [ -n "$qss_edit_err" ]; then qss_note "Drawings not added: $qss_edit_err"; fi
     if [ "$qss_sz1" -lt "$qss_sz0" ]; then
         qss_note "Shrunk losslessly: $(( (qss_sz0 - qss_sz1) * 100 / qss_sz0 ))% smaller ($((qss_sz0 / 1024)) KB → $((qss_sz1 / 1024)) KB)"
@@ -2077,6 +2185,10 @@ qss_linger() { if [ -n "$qss_shared_tmp" ]; then sleep 3; fi; }
         function onReadyChanged() {
             if (theme.ready)
                 root.startStills();
+            for (const k of theme.cornersAppliesTo) {
+                if (root.cornerKinds.indexOf(k) === -1)
+                    console.warn("qsshot: unknown name in [corners] appliesTo:", k);
+            }
         }
     }
 
@@ -2410,7 +2522,7 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
             showPatch: !root.showCursor && !!root.patchRect
             useScreencopy: root.stillsDone && !root.stillDir
             // Hyprland's monitor data (positions) loads a moment after start
-            extraReady: hyprMonitor !== null && hyprMonitor.lastIpcObject !== null && hyprMonitor.lastIpcObject.x !== undefined
+            extraReady: root.cornersReady && hyprMonitor !== null && hyprMonitor.lastIpcObject !== null && hyprMonitor.lastIpcObject.x !== undefined
             visible: root.overlaysVisible && root.stillsDone
             onIsReadyChanged: root.runInstantCapture()
             Component.onCompleted: {
@@ -2692,7 +2804,7 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
                             }
                         }
                     }
-                    root.saveScreenshot(0, 0, targetMon.width, targetMon.height, targetMon.name);
+                    root.saveScreenshot(0, 0, targetMon.width, targetMon.height, targetMon.name, "screen");
                 }
             }
 
@@ -2825,13 +2937,13 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
                 labelGradient: root.sizeGradient
                 labelColor: theme.regionSizeColor
                 labelGradientSpeed: root.sizeGradientSpeed
-                borderRadius: overlay.themeRef.borderRadius
+                borderRadius: root.boxRadius(root.editArea ? root.editArea.kind : "region", shownRect.z, shownRect.w)
                 outlineThickness: overlay.themeRef.outlineThickness
                 onRegionSelected: (x, y, width, height) => {
-                    root.saveScreenshot(x, y, width, height, overlay.modelData.name);
+                    root.saveScreenshot(x, y, width, height, overlay.modelData.name, "region");
                 }
                 onGlobalRegionSelected: (x, y, width, height) => {
-                    root.saveScreenshot(x, y, width, height, "*");
+                    root.saveScreenshot(x, y, width, height, "*", "region");
                 }
             }
 
@@ -2844,7 +2956,7 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
                 anchors.fill: parent
                 monitor: overlay.hyprMonitor
                 dimOpacity: overlay.themeRef.dimOpacity
-                borderRadius: overlay.themeRef.borderRadius
+                borderRadius: root.boxRadius("window", selectionWidth, selectionHeight)
                 outlineThickness: overlay.themeRef.outlineThickness
                 animateSelection: overlay.themeRef.animations
                 // Start on the window under the pointer, not at the last spot
@@ -2854,7 +2966,7 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
 
                 }
                 onRegionSelected: (x, y, width, height) => {
-                    root.saveScreenshot(x, y, width, height, overlay.modelData.name);
+                    root.saveScreenshot(x, y, width, height, overlay.modelData.name, "window");
                 }
             }
 
@@ -3024,7 +3136,7 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
                         return ;
 
                     if (action === "screen")
-                        root.saveScreenshot(0, 0, overlay.modelData.width, overlay.modelData.height, overlay.modelData.name);
+                        root.saveScreenshot(0, 0, overlay.modelData.width, overlay.modelData.height, overlay.modelData.name, "screen");
                     else if (action === "allCombined")
                         root.captureAllCombined();
                     else if (action === "allSeparate")

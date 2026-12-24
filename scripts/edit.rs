@@ -38,6 +38,12 @@
 //! covers), like the overlay's preview.
 //! The image is replaced in place (written to a temp file, then renamed).
 //!
+//! Usage: qss-edit --corners IMAGE.png RADIUS
+//!   Cut the image's corners to a transparent rounded shape. RADIUS is in
+//!   image pixels, or "N%" of the short side; at most half the short side.
+//!   Prints the fill that contrasts with the image next to the corners,
+//!   #000000 or #ffffff, for file types without transparency.
+//!
 //! Exit codes: 0 ok, 1 cannot read/draw/write, 2 bad arguments or JSON.
 //!
 //! The shapes must look like the overlay's preview (components/EditLayer.qml):
@@ -48,13 +54,13 @@ use serde_json::Value;
 use std::process::ExitCode;
 use tiny_skia::{
     BlendMode, Color, FillRule, IntRect, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap,
-    PixmapPaint, Stroke, Transform,
+    PixmapPaint, PremultipliedColorU8, Stroke, Transform,
 };
 
 /// Same default as [edit] font in config.toml
 const DEFAULT_FONT: &str = "Atkinson Hyperlegible Next";
 
-const USAGE: &str = "usage: qss-edit IMAGE.png JSON  (JSON or - for stdin)";
+const USAGE: &str = "usage: qss-edit IMAGE.png JSON  (JSON or - for stdin)\n       qss-edit --corners IMAGE.png RADIUS  (pixels or N%)";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum BoxStyle {
@@ -808,10 +814,77 @@ fn blur_into(dst: &mut Pixmap, src: &Pixmap, path: &Path, ltrb: (f32, f32, f32, 
     dst.draw_pixmap(px, py, part.as_ref(), &PixmapPaint::default(), Transform::identity(), Some(&mask));
 }
 
+/// "24" (pixels) or "50%" (of the short side), at most half the short side.
+fn corner_radius(s: &str, w: u32, h: u32) -> Option<f32> {
+    let short = w.min(h) as f32;
+    let r = match s.strip_suffix('%') {
+        Some(p) => p.parse::<f32>().ok()? * short / 100.0,
+        None => s.parse::<f32>().ok()?,
+    };
+    (r.is_finite() && r >= 0.0).then(|| r.min(short / 2.0))
+}
+
+/// Width of the band along the corners' edge that picks the fill
+const CORNER_BAND: f32 = 16.0;
+
+/// Make everything outside the rounded corners transparent (anti-aliased).
+/// Returns true if black contrasts more than white with what is left next
+/// to the corners, all four together.
+fn round_corners(p: &mut Pixmap, r: f32) -> bool {
+    let (w, h) = (p.width() as usize, p.height() as usize);
+    let linear = |c: u8| {
+        let c = c as f32 / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    let side = r.max(CORNER_BAND).ceil() as usize;
+    let (mut sum, mut n) = (0.0f64, 0u32);
+    let px = p.pixels_mut();
+    for y in 0..side.min(h.div_ceil(2)) {
+        for x in 0..side.min(w.div_ceil(2)) {
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            // How far inside the rounded edge the pixel's centre is
+            let inside = if fx < r && fy < r { r - (r - fx).hypot(r - fy) } else { fx.min(fy) };
+            let cover = (inside + 0.5).clamp(0.0, 1.0);
+            // The middle row and column of an odd size mirror onto
+            // themselves; they are never partly covered, so that is harmless
+            for i in [y * w + x, y * w + w - 1 - x, (h - 1 - y) * w + x, (h - 1 - y) * w + w - 1 - x] {
+                let c = px[i];
+                if cover >= 1.0 {
+                    if inside <= CORNER_BAND && c.alpha() == 255 {
+                        sum += (0.2126 * linear(c.red()) + 0.7152 * linear(c.green()) + 0.0722 * linear(c.blue())) as f64;
+                        n += 1;
+                    }
+                    continue;
+                }
+                let k = |v: u8| (v as f32 * cover).round() as u8;
+                px[i] = PremultipliedColorU8::from_rgba(k(c.red()), k(c.green()), k(c.blue()), k(c.alpha())).unwrap();
+            }
+        }
+    }
+    // Equal WCAG contrast with black and white: (L + 0.05)^2 = 1.05 * 0.05
+    n == 0 || sum / n as f64 > 0.179
+}
+
+fn run_corners(image: &str, radius: &str) -> Result<&'static str, (u8, String)> {
+    let mut pixmap = load(image)?;
+    let r = corner_radius(radius, pixmap.width(), pixmap.height()).ok_or((2, format!("bad radius {radius}")))?;
+    let black = round_corners(&mut pixmap, r);
+    save(&pixmap, image)?;
+    Ok(if black { "#000000" } else { "#ffffff" })
+}
+
+fn load(image: &str) -> Result<Pixmap, (u8, String)> {
+    Pixmap::load_png(image).map_err(|e| (1, format!("cannot read {image}: {e}")))
+}
+
 fn run(image: &str, json: &str) -> Result<(), (u8, String)> {
     let doc = parse_doc(json).map_err(|e| (2, e))?;
-    let mut pixmap = Pixmap::load_png(image).map_err(|e| (1, format!("cannot read {image}: {e}")))?;
+    let mut pixmap = load(image)?;
     draw(&mut pixmap, &doc).map_err(|e| (1, e))?;
+    save(&pixmap, image)
+}
+
+fn save(pixmap: &Pixmap, image: &str) -> Result<(), (u8, String)> {
     let tmp = format!("{image}.edit.tmp");
     pixmap.save_png(&tmp).map_err(|e| (1, format!("cannot write {tmp}: {e}")))?;
     std::fs::rename(&tmp, image).map_err(|e| {
@@ -822,6 +895,20 @@ fn run(image: &str, json: &str) -> Result<(), (u8, String)> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [flag, image, radius] = args.as_slice()
+        && flag == "--corners"
+    {
+        return match run_corners(image, radius) {
+            Ok(fill) => {
+                println!("{fill}");
+                ExitCode::SUCCESS
+            }
+            Err((code, msg)) => {
+                eprintln!("qss-edit: {msg}");
+                ExitCode::from(code)
+            }
+        };
+    }
     let [image, json] = args.as_slice() else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
@@ -1150,6 +1237,48 @@ mod tests {
         assert_eq!(rgb(&flat, 30, 20), RED);
         assert_eq!(rgb(&flat, 9, 20), WHITE);
         assert_eq!(rgb(&flat, 90, 20), WHITE);
+    }
+
+    #[test]
+    fn corners_cut_to_shape() {
+        assert_eq!(corner_radius("24", 100, 60), Some(24.0));
+        assert_eq!(corner_radius("50%", 100, 60), Some(30.0));
+        assert_eq!(corner_radius("900", 100, 60), Some(30.0)); // capped
+        for bad in ["", "%", "-1", "nan", "inf", "a"] {
+            assert_eq!(corner_radius(bad, 100, 60), None, "{bad}");
+        }
+        let alpha = |p: &Pixmap, x, y| p.pixel(x, y).unwrap().alpha();
+        for (w, h) in [(100, 60), (101, 101), (1, 1), (3, 50)] {
+            let mut p = blank(w, h);
+            round_corners(&mut p, w.min(h) as f32 / 2.0);
+            assert_eq!(alpha(&p, w / 2, 0), 255, "{w}x{h}");
+            assert_eq!(alpha(&p, w / 2, h / 2), 255, "{w}x{h}");
+            for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
+                assert_eq!(alpha(&p, x, y), alpha(&p, 0, 0), "{w}x{h}");
+            }
+        }
+        // A full circle covers pi/4 of its square
+        let mut p = blank(200, 200);
+        round_corners(&mut p, 100.0);
+        let area: f32 = p.pixels().iter().map(|c| c.alpha() as f32 / 255.0).sum();
+        assert!((area / 40000.0 - std::f32::consts::FRAC_PI_4).abs() < 0.001);
+        assert_eq!(alpha(&p, 0, 0), 0);
+    }
+
+    #[test]
+    fn corners_fill_contrasts() {
+        let fill = |outer: Color, inner: Color| {
+            let mut p = Pixmap::new(200, 200).unwrap();
+            p.fill(outer);
+            let rect = tiny_skia::Rect::from_xywh(30.0, 30.0, 140.0, 140.0).unwrap();
+            p.fill_rect(rect, &paint(inner), Transform::identity(), None);
+            round_corners(&mut p, 10.0)
+        };
+        assert!(fill(Color::WHITE, Color::WHITE)); // black behind white
+        assert!(!fill(Color::BLACK, Color::BLACK));
+        // Only what is near the corners counts, not the middle
+        assert!(fill(Color::WHITE, Color::BLACK));
+        assert!(!fill(Color::BLACK, Color::WHITE));
     }
 
     #[test]

@@ -18,6 +18,7 @@ a fully-featured Quickshell screenshot tool for Hyprland. you'll never need anot
 - OCR copies the text from a screenshot. maths comes out as LaTeX and code as code blocks. it runs on a local model (Ollama, `deepseek-ocr:3b` by default) or any OpenAI-compatible server.
 - translate opens the OCR text in Google Translate, Bing Translator or DeepL in your browser.
 - upscale (off by default) makes small screenshots bigger and sharper with Upscayl's AI upscaler, before anything else uses them.
+- rounded corners (off by default) cut the finished screenshot's corners round, up to a full circle or pill, or to match Hyprland's windows.
 - edit, Temp, Share, Upload, Lens, OCR and Translate can all be on at once.
 - hover tips show a name and key after 1 second over icon buttons, then a description after 2 seconds.
 - edit draws arrows and boxes on the picked area before it is captured, with undo and redo. satty or gradia still work instead.
@@ -60,14 +61,15 @@ Every capture goes through the same steps:
 1. **Capture** into a private temp directory (`mktemp -d` under `$XDG_RUNTIME_DIR`, or `/tmp` if that is unset). It is deleted on exit.
 2. **Upscale** (optional) with upscayl-bin, if the image is small or Upscale is set to always (see [Upscale](#upscale)). Every later step gets the bigger image.
 3. **Edit** (optional): the shapes you drew on the area are drawn into the image (see [Edit](#edit)). With `annotationTool = "satty"` the image opens in satty instead: copy or press Enter to keep the result, or `ctrl + S` to save. Closing satty without either drops that image.
-4. **Clipboard:** with OCR on and Clipboard on Text, this step is skipped and OCR copies its text later. Otherwise the image is copied in the chosen file type, together with a PNG and the file itself, so it pastes in any app (see [Pasting in any app](#pasting-in-any-app)). In path mode this step comes after Save, and the file's path is copied as text instead. With None it is skipped (see [Clipboard: image, path, text or none](#clipboard-image-path-text-or-none)). With Upload on it gets the link instead, after the upload.
-5. **Save** to `~/Pictures/Screenshots` in the chosen file type (JPG by default, see [File type](#file-type)), unless Temp is on. Before that the file is shrunk losslessly and its metadata stripped (see [Metadata and lossless shrinking](#metadata-and-lossless-shrinking)).
-6. **Share** to your phone over KDE Connect. If no device answers, the notification says so.
-7. **Upload** (optional) to a temporary host, and copy the link (see [Upload](#upload)).
-8. **Lens** (image search) opens every chosen engine in your browser with the image on the clipboard. Press `ctrl + V` in each page (see [Image search](#image-search)).
-9. **OCR** copies the text and shows a preview. It runs after Share and Lens, so they still get the image. The Clipboard pill starts on Text: pick Image, Path or Link instead and the text is only in the preview. If no text is found, the image is copied instead. If Lens is also on, the text replaces the image only after you have pasted once in each engine's page, or after 5 minutes.
-10. **Translate** (optional) opens the text in a translation site in your browser (see [Translate](#translate)).
-11. One notification lists what happened.
+4. **Corners** (optional) are cut round (see [Rounded corners](#rounded-corners)). Everything after this gets the rounded image, except OCR, which reads the square one.
+5. **Clipboard:** with OCR on and Clipboard on Text, this step is skipped and OCR copies its text later. Otherwise the image is copied in the chosen file type, together with a PNG and the file itself, so it pastes in any app (see [Pasting in any app](#pasting-in-any-app)). In path mode this step comes after Save, and the file's path is copied as text instead. With None it is skipped (see [Clipboard: image, path, text or none](#clipboard-image-path-text-or-none)). With Upload on it gets the link instead, after the upload.
+6. **Save** to `~/Pictures/Screenshots` in the chosen file type (JPG by default, see [File type](#file-type)), unless Temp is on. Before that the file is shrunk losslessly and its metadata stripped (see [Metadata and lossless shrinking](#metadata-and-lossless-shrinking)).
+7. **Share** to your phone over KDE Connect. If no device answers, the notification says so.
+8. **Upload** (optional) to a temporary host, and copy the link (see [Upload](#upload)).
+9. **Lens** (image search) opens every chosen engine in your browser with the image on the clipboard. Press `ctrl + V` in each page (see [Image search](#image-search)).
+10. **OCR** copies the text and shows a preview. It runs after Share and Lens, so they still get the image. The Clipboard pill starts on Text: pick Image, Path or Link instead and the text is only in the preview. If no text is found, the image is copied instead. If Lens is also on, the text replaces the image only after you have pasted once in each engine's page, or after 5 minutes.
+11. **Translate** (optional) opens the text in a translation site in your browser (see [Translate](#translate)).
+12. One notification lists what happened.
 
 In region mode the box grows from where you press, and shows (with its size) once you move 5 pixels. A plain click does nothing by default. Set `[region] clickCapture = true` to make a click capture the whole monitor (see [Minimum size](#minimum-size)). Even then, with Share, Upload, Lens or OCR on, a click does nothing, so a stray click can't send the whole screen.
 
@@ -349,6 +351,12 @@ programs.qsshot.settings = {
     sizeColor = "#ffffff";            # colour of the size numbers
   };
 
+  corners = {
+    radius = 0;                       # 0 = off, pixels, "50%" (of the short side) or "auto" (Hyprland's rounding)
+    fill = "dynamic";                 # behind them in jpeg, bmp, ...: "dynamic" (black or white) or "#000000"
+    appliesTo = [ "all" ];            # "region" "window" "screen" "all-monitors" "all-separate", or [ "all" ]
+  };
+
   upscale = {
     mode = "off";                     # "off", "auto" or "always"
     minEdge = 800;                    # auto: shorter side under this many pixels
@@ -394,6 +402,7 @@ Save:
   --metadata WHAT      strip (default) or keep the image's metadata
   --name WHAT          date (default) or random file name
   --upscale WHEN       AI upscale: off, auto (small images only) or always
+  --corners R          round the corners: pixels, 50%, auto (like Hyprland) or off
   --cursor WHAT        hide (default) or show the mouse cursor
   --detect on|off      outline found panels and pictures in region mode
   --bar WHERE          bar at the bottom (default), top, left or right
@@ -423,6 +432,8 @@ qsshot -t -l --engines google,yandex,tineye   # region, search it on three engin
 qsshot -t -u --expiry 1h      # region, upload, copy the link, save nothing
 qsshot --ratio 9:16           # region locked to 9:16 (a phone story)
 qsshot -t -o --upscale auto   # region, upscaled if small, copy the text
+qsshot -w --corners auto      # window, corners cut like Hyprland's
+qsshot --ratio 1:1 --corners 50% -f png   # a round screenshot
 ```
 
 It finds Quickshell as `quickshell`, `qs` or `noctalia-qs`, and finds `shell.qml` next to itself, in `~/.config/quickshell/qsshot`, or in `/usr/share/qsshot`. Set `QSS_DIR` if yours lives elsewhere.
@@ -712,6 +723,26 @@ optimise = true
 
 This keeps the smallest of the encodings tried. It can't prove no smaller file exists; finding the smallest possible PNG is not practical. Shrinking runs after the clipboard copy, so the clipboard doesn't wait. A large PNG takes a few seconds, while the overlay is already gone. With Temp and only the image copied, nothing is kept, so it is skipped. The notification shows how much was saved.
 
+### Rounded corners
+
+```toml
+[corners]
+# 0 = off, a radius in pixels, "50%" of the short side, or "auto"
+radius = 0
+# Behind the corners in types without transparency: "dynamic" or a colour
+fill = "dynamic"
+# "region", "window", "screen", "all-monitors", "all-separate", or "all"
+appliesTo = ["all"]
+```
+
+Cuts the corners of the finished screenshot round. `radius` is in pixels at the screen's size, so an upscaled image keeps the same look. It never goes past half the shorter side: there a square becomes a circle and anything else a pill. `"50%"` always gives that. `"auto"` uses Hyprland's own rounding (`decoration:rounding`), so a window comes out without bits of wallpaper in its corners. It reads the global value, not window rules.
+
+The cut-off part is transparent. JPG, BMP and other types that can't do that (or do it badly) get `fill` behind the corners instead. `"dynamic"` picks black or white, whichever stands out more from the image near its corners. The file type never changes because of this. With JPG, the clipboard's PNG still has transparent corners, but apps that paste the file (Discord) show the fill.
+
+The selection box shows the same corners while you pick. With `radius = 0`, or for a kind of capture not in `appliesTo`, it keeps its normal look (`borderRadius`). OCR reads the image before the cut, so no text is lost.
+
+`--corners 24` (or `QSS_CORNERS=24`) sets the radius for one run. It then applies whatever `appliesTo` says; `--corners off` turns it off. There is no button.
+
 ### Upscale
 
 ```toml
@@ -904,6 +935,7 @@ Site and language are set in `config.toml` only. The text goes to the site in th
 - `QSS_EXPIRY`: `1h`, `12h`, `24h` or `72h`, same as `--expiry`
 - `QSS_RATIO`: `free` or `W:H`, same as `--ratio`
 - `QSS_UPSCALE`: `off`, `auto` or `always`, same as `--upscale`
+- `QSS_CORNERS`: pixels, `N%`, `auto` or `off`, same as `--corners`
 - `QSS_SIZE_GRADIENT`: `on` or `off`, same as `--size-gradient`
 - `QSS_SIZE_GRADIENT_SPEED`: a number above 0, same as `--size-gradient-speed`
 - `QSS_OCR_PROVIDER`, `QSS_OCR_MODEL`, `QSS_OCR_ENDPOINT`, `QSS_OCR_PROMPT`, `QSS_OCR_API_KEY_ENV`, `QSS_OCR_TIMEOUT`, `QSS_OCR_TIDY`: override the `[ocr]` settings in `config.toml`
