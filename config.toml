@@ -179,6 +179,10 @@ timeout = 120
 engines = ["google"]
 
 [save]
+# Folder screenshots are saved in. Empty: ~/Pictures/Screenshots (or
+# $XDG_PICTURES_DIR/Screenshots). Takes an absolute path or "~/..."; anything
+# else is taken from your home folder. Made if it does not exist.
+dir = ""
 # Default file type for saved screenshots and the clipboard (Temp too). The
 # clipboard also offers a PNG and the file itself, so it pastes in any app.
 # Any type your ImageMagick can write: "jpeg", "png", "webp", "avif", "jxl",

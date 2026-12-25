@@ -46,7 +46,7 @@ Actions (what to do with the capture; combine freely):
   -e, --edit           Draw arrows and boxes on the area before it is
                        captured (or open it in satty/gradia, see
                        annotationTool in config.toml)
-  -t, --temp           Clipboard only. Do not save to ~/Pictures/Screenshots
+  -t, --temp           Clipboard only. Do not save to the screenshots folder
   -s, --share          Send to your phone over KDE Connect
   -u, --upload         Upload to a temporary public host (Litterbox by
                        default, see [upload] in config.toml) and copy
@@ -96,6 +96,9 @@ Save:
       --bar WHERE      put the bar (modes, actions, pills) at the bottom
                        (default), top, left or right of the screen.
                        Default: [gui] barPosition in config.toml
+      --dir PATH       Folder to save in for this run (made if missing).
+                       Default: [save] dir in config.toml
+                       (~/Pictures/Screenshots)
       --name WHAT      date (default: screenshot-<date>_<time>) or random
                        (5 to 10 random letters and digits) file names.
                        Default: [save] randomName in config.toml. N in
@@ -149,11 +152,11 @@ Environment:
   QSS_MODE, QSS_ACTION, QSS_FORMAT, QSS_CLIPBOARD, QSS_METADATA, QSS_CURSOR,
   QSS_ENGINES, QSS_NAME, QSS_EXPIRY, QSS_RATIO, QSS_UPSCALE,
   QSS_SIZE_GRADIENT, QSS_SIZE_GRADIENT_SPEED, QSS_BAR, QSS_DETECT,
-  QSS_CORNERS
+  QSS_CORNERS, QSS_SAVE_DIR
                          Same as --mode, --action, --format, --clipboard,
                          --metadata, --cursor, --engines, --name, --expiry,
                          --ratio, --upscale, --size-gradient,
-                         --size-gradient-speed, --bar, --detect and --corners.
+                         --size-gradient-speed, --bar, --detect, --corners and --dir.
                          Options win. The old HQF_* names still work.
   QSS_DIR                Directory holding shell.qml, if it is somewhere odd.
 
@@ -180,6 +183,7 @@ size_gradient=""
 size_gradient_speed=""
 engines=""
 name=""
+save_dir=""
 expiry=""
 ratio=""
 upscale=""
@@ -329,6 +333,15 @@ set_name() {
     esac
 }
 
+# A relative path is taken from where the command is run, as for any command
+set_dir() {
+    case "$1" in
+        '') die "--dir needs a folder" ;;
+        /*|'~'|'~/'*) save_dir="$1" ;;
+        *) save_dir="$PWD/$1" ;;
+    esac
+}
+
 set_upscale() {
     m=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
     case "$m" in
@@ -387,6 +400,8 @@ while [ $# -gt 0 ]; do
         --engines=*) set_engines "${1#*=}" ;;
         --name) need_value "$1" $#; set_name "$2"; shift ;;
         --name=*) set_name "${1#*=}" ;;
+        --dir) need_value "$1" $#; set_dir "$2"; shift ;;
+        --dir=*) set_dir "${1#*=}" ;;
         --upscale) need_value "$1" $#; set_upscale "$2"; shift ;;
         --upscale=*) set_upscale "${1#*=}" ;;
         --no-dmabuf) export QS_DISABLE_DMABUF=1 ;;
@@ -490,6 +505,7 @@ fi
 [ -z "$corners" ] || export QSS_CORNERS="$corners"
 [ -z "$engines" ] || export QSS_ENGINES="$engines"
 [ -z "$name" ] || export QSS_NAME="$name"
+[ -z "$save_dir" ] || export QSS_SAVE_DIR="$save_dir"
 [ -z "$expiry" ] || export QSS_EXPIRY="$expiry"
 [ -z "$ratio" ] || export QSS_RATIO="$ratio"
 [ -z "$upscale" ] || export QSS_UPSCALE="$upscale"
@@ -508,6 +524,7 @@ if [ "$dry_run" -eq 1 ]; then
     echo "QSS_CORNERS=${QSS_CORNERS:-}"
     echo "QSS_ENGINES=${QSS_ENGINES:-}"
     echo "QSS_NAME=${QSS_NAME:-}"
+    echo "QSS_SAVE_DIR=${QSS_SAVE_DIR:-}"
     echo "QSS_EXPIRY=${QSS_EXPIRY:-}"
     echo "QSS_RATIO=${QSS_RATIO:-}"
     echo "QSS_UPSCALE=${QSS_UPSCALE:-}"

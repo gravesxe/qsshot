@@ -604,7 +604,7 @@ Scope {
 
     // 5 to 10 random letters and digits. Not secret, just not the date, so
     // Math.random is enough. A clash would only overwrite in
-    // ~/Pictures/Screenshots: 36^5 = 60 million names at the shortest.
+    // the screenshots folder: 36^5 = 60 million names at the shortest.
     function makeRandomName() {
         const c = "abcdefghijklmnopqrstuvwxyz0123456789";
         const n = 5 + Math.floor(Math.random() * 6);
@@ -800,7 +800,7 @@ Scope {
     }
 
     // Every capture source ends here. images: [{ grim, base, focused }], base
-    // being the target path in ~/Pictures/Screenshots without an extension.
+    // being the target path in screenshotsDir() without an extension.
     // With format = "ask" the picker opens first (Temp too: the clipboard
     // gets the chosen format).
     // scanned: scanQr has been here already.
@@ -975,7 +975,12 @@ printf '%s\n%s\n' "$qss_dir" "\${qss_q:-[]}"
     }
 
     function screenshotsDir() {
-        const picturesBase = Quickshell.env("XDG_PICTURES_DIR") || (Quickshell.env("HOME") + "/Pictures");
+        const home = Quickshell.env("HOME");
+        const set = String(root.qssEnv("SAVE_DIR") || theme.saveDir).trim().replace(/^~(?=\/|$)/, home).replace(/(?!^)\/+$/, "");
+        if (set)
+            return set.startsWith("/") ? set : `${home}/${set}`;
+
+        const picturesBase = Quickshell.env("XDG_PICTURES_DIR") || (home + "/Pictures");
         return picturesBase + "/Screenshots";
     }
 
@@ -990,7 +995,7 @@ printf '%s\n%s\n' "$qss_dir" "\${qss_q:-[]}"
     // The one capture pipeline, used by every capture source.
     // images: [{ grim, dest, focused }]
     //   grim:    grim source arguments, already shell-escaped ("-g '...'", "-o '...'")
-    //   dest:    target file in ~/Pictures/Screenshots (ignored with temp),
+    //   dest:    target file in screenshotsDir() (ignored with temp),
     //            with the extension of root.saveFormat (set by startCapture)
     //   focused: the image that goes to the clipboard, Lens and OCR
     // Steps, per produced image:
@@ -998,7 +1003,7 @@ printf '%s\n%s\n' "$qss_dir" "\${qss_q:-[]}"
     //     upscale  upscayl-bin, in place, if [upscale] mode asks (auto: small images only)
     //   2 edit     satty, one image at a time; keeps what the user saved or copied, Escape drops the image
     //   3 copy     focused image to the clipboard, in root.saveFormat
-    //   4 save     to ~/Pictures/Screenshots in root.saveFormat, unless temp
+    //   4 save     to screenshotsDir() in root.saveFormat, unless temp
     //              (both convert with ImageMagick once, via qss_conv)
     //   5 share    KDE Connect
     //   6 lens     focused image only
@@ -3397,7 +3402,7 @@ echo "$d $(cat "$d/result" 2>/dev/null)"
                 tipTheme: overlay.themeRef
                 tipTitle: "Temp"
                 tipKey: "T"
-                tipText: "Copy only: nothing is kept in ~/Pictures. Click to turn off."
+                tipText: "Copy only: no file is saved. Click to turn off."
 
                 visible: overlay.isFocused && !root.capturing && !root.picking && !overlay.barHidden
                 active: root.tempActive

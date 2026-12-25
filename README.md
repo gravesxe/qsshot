@@ -65,7 +65,7 @@ Every capture goes through the same steps:
 3. **Edit** (optional): the shapes you drew on the area are drawn into the image (see [Edit](#edit)). With `annotationTool = "satty"` the image opens in satty instead: copy or press Enter to keep the result, or `ctrl + S` to save. Closing satty without either drops that image.
 4. **Corners** (optional) are cut round (see [Rounded corners](#rounded-corners)). Everything after this gets the rounded image, except OCR, which reads the square one.
 5. **Clipboard:** with OCR on and Clipboard on Text, this step is skipped and OCR copies its text later. Otherwise the image is copied in the chosen file type, together with a PNG and the file itself, so it pastes in any app (see [Pasting in any app](#pasting-in-any-app)). In path mode this step comes after Save, and the file's path is copied as text instead. With None it is skipped (see [Clipboard: image, path, text or none](#clipboard-image-path-text-or-none)). With Upload on it gets the link instead, after the upload.
-6. **Save** to `~/Pictures/Screenshots` in the chosen file type (JPG by default, see [File type](#file-type)), unless Temp is on. Before that the file is shrunk losslessly and its metadata stripped (see [Metadata and lossless shrinking](#metadata-and-lossless-shrinking)).
+6. **Save** to `~/Pictures/Screenshots` (see [Save folder](#save-folder)) in the chosen file type (JPG by default, see [File type](#file-type)), unless Temp is on. Before that the file is shrunk losslessly and its metadata stripped (see [Metadata and lossless shrinking](#metadata-and-lossless-shrinking)).
 7. **Share** to your phone over KDE Connect. If no device answers, the notification says so.
 8. **Upload** (optional) to a temporary host, and copy the link (see [Upload](#upload)).
 9. **Lens** (image search) opens every chosen engine in your browser with the image on the clipboard. Press `ctrl + V` in each page (see [Image search](#image-search)).
@@ -147,7 +147,7 @@ With Upload on, the screenshot goes to the upload host (Litterbox by default) an
 
 OCR sends the screenshot only to the endpoint you set. The default is Ollama on `localhost`, so nothing leaves the machine. With Translate on, the text goes to the translation site in the page address, so it is also in your browser history.
 
-Temp keeps nothing in `~/Pictures`. Upload, Lens and OCR still work with Temp; the image stays in the temp directory until they finish.
+Temp saves nothing to the save folder. Upload, Lens and OCR still work with Temp; the image stays in the temp directory until they finish.
 
 ## Requirements
 
@@ -337,6 +337,7 @@ programs.qsshot.settings = {
                                       # also "lenso" "baidu" "sogou" "shutterstock", or [ "all" ]
 
   save = {
+    dir = "";                         # empty = ~/Pictures/Screenshots
     format = "jpeg";                  # any type ImageMagick can write: "png" "webp" "avif" "jxl" ... or "ask"
     quality = 0;                      # 1-100, 0 = ImageMagick's default
     clipboard = "image";              # "image", "path" or "none"
@@ -408,6 +409,7 @@ Save:
   -f, --format FMT     file type for this run: jpeg, png, webp, avif, ... or ask
   -c, --clipboard WHAT copy the image (default), the file's path, or none
   --metadata WHAT      strip (default) or keep the image's metadata
+  --dir PATH           save in this folder instead of ~/Pictures/Screenshots
   --name WHAT          date (default) or random file name
   --upscale WHEN       AI upscale: off, auto (small images only) or always
   --corners R          round the corners: pixels, 50%, auto (like Hyprland) or off
@@ -687,7 +689,7 @@ The **Clipboard** button next to Type (or `c`) cycles Image → Path → None fo
 
 None copies nothing and only saves. It can't be picked while Temp or Lens is on: with Temp nothing would be kept at all, and image search needs the image on the clipboard to paste. Turning Temp or Lens on while None is set switches it to Image, and it stays Image if you turn them off again. With OCR on, None copies nothing at all; the text is only in the preview.
 
-In path mode the clipboard gets the saved file's path. With several monitors (`shift + a`) it gets every path, one per line. With Temp nothing goes to `~/Pictures`, so the file is kept in `$TMPDIR/qsshot-<uid>/` (`/tmp/...` by default) and that path is copied. The folder is private to you; files in it are removed after a day, and the system clears it like the rest of `/tmp`.
+In path mode the clipboard gets the saved file's path. With several monitors (`shift + a`) it gets every path, one per line. With Temp nothing goes to the save folder, so the file is kept in `$TMPDIR/qsshot-<uid>/` (`/tmp/...` by default) and that path is copied. The folder is private to you; files in it are removed after a day, and the system clears it like the rest of `/tmp`.
 
 - With Lens, the image is on the clipboard for one paste in each engine's page, then the path comes back (or after 5 minutes).
 - With Share, the phone gets the file but not the clipboard, since a local path is no use there.
@@ -697,6 +699,20 @@ With Upload on, the cycle gains **Link**, and Upload starts on it (see [Upload](
 With OCR on, the cycle gains **Text**, and OCR starts on it: the text goes on the clipboard and the image is not copied. Pick Image, Path or Link to keep that on the clipboard instead; the text is then only in the preview. If OCR finds no text, Text copies the image. Turning OCR off drops Text. With both Upload and OCR on from the start, it starts on Text. Text and Link can't be set in `config.toml` or `--clipboard`: they come with their action.
 
 Translate with DeepL, or with text too long for the page address, needs the text on the clipboard to paste. It copies the text then, whatever the pill says.
+
+### Save folder
+
+```toml
+[save]
+# Empty: ~/Pictures/Screenshots
+dir = "~/Pictures/Shots"
+```
+
+Screenshots are saved in `$XDG_PICTURES_DIR/Screenshots`, or `~/Pictures/Screenshots` if that is unset. `dir` picks another folder: an absolute path or `~/...` (anything else is taken from your home folder). It is made if it does not exist. `--dir PATH` (or `QSS_SAVE_DIR`) picks the folder for one run; a relative `--dir` is taken from the folder you run the command in. There is no button.
+
+```bash
+qsshot --dir ~/Pictures/Bugs
+```
 
 ### Random file names
 
@@ -967,6 +983,7 @@ Site and language are set in `config.toml` only. The text goes to the site in th
 - `QSS_BAR`: `bottom`, `top`, `left` or `right`, same as `--bar`
 - `QSS_DETECT`: `on` or `off`, same as `--detect`
 - `QSS_ENGINES`: image search engines, same as `--engines`
+- `QSS_SAVE_DIR`: the folder to save in, same as `--dir`
 - `QSS_NAME`: `date` or `random`, same as `--name`
 - `QSS_EXPIRY`: `1h`, `12h`, `24h` or `72h`, same as `--expiry`
 - `QSS_RATIO`: `free` or `W:H`, same as `--ratio`

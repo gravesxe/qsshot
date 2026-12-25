@@ -146,6 +146,7 @@ Scope {
     readonly property bool ocrTidy: _bool("ocrTidy", true)
     readonly property string postSaveHook: source.hooksPostSaveHook || ""
     // [save] section. format: any format ImageMagick can write, or "ask".
+    readonly property string saveDir: String(_get("saveDir", ""))
     readonly property string saveFormat: String(_get("saveFormat", "jpeg"))
     readonly property int saveQuality: _get("saveQuality", 0)
     // clipboard: "image" (the picture), "path" (where the file is) or "none".
