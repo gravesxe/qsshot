@@ -43,7 +43,7 @@
         pkgs:
         pkgs.rustPlatform.buildRustPackage {
           pname = "qsshot-tools";
-          version = "0.6.0";
+          version = "0.6.1";
           src = pkgs.lib.fileset.toSource {
             root = ./.;
             fileset = pkgs.lib.fileset.unions [
@@ -127,7 +127,7 @@
 
         default = pkgs.stdenv.mkDerivation {
           pname = "qsshot";
-          version = "0.6.0";
+          version = "0.6.1";
 
           src = pkgs.lib.cleanSourceWith {
             src = ./.;
@@ -143,8 +143,8 @@
                 ".gitignore"
                 "README.md"
                 "LICENSE"
-                # Rust sources and build output: built separately (tools)
-                "Cargo.toml"
+                # Rust sources and build output: built separately (tools).
+                # Cargo.toml stays: the launcher reads the version from it.
                 "Cargo.lock"
                 "target"
               ])

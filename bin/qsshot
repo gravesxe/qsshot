@@ -5,7 +5,6 @@ set -eu
 set -f
 
 PROG="qsshot"
-VERSION="0.1.0"
 
 # The old HQF_* names (from before the rename to QSS_*) still work.
 for v in MODE ACTION FORMAT CLIPBOARD METADATA CURSOR ENGINES NAME EXPIRY \
@@ -13,9 +12,32 @@ for v in MODE ACTION FORMAT CLIPBOARD METADATA CURSOR ENGINES NAME EXPIRY \
     eval "[ -n \"\${QSS_$v:-}\" ] || [ -z \"\${HQF_$v:-}\" ] || export QSS_$v=\"\$HQF_$v\""
 done
 
+# Find the directory that holds shell.qml.
+find_shell_dir() {
+    self=$(readlink -f -- "$0" 2>/dev/null || printf '%s' "$0")
+    here=$(dirname -- "$self")
+    for d in \
+        "${QSS_DIR:-}" \
+        "$here/.." \
+        "${XDG_CONFIG_HOME:-${HOME:-}/.config}/quickshell/qsshot" \
+        /usr/share/qsshot \
+        /usr/local/share/qsshot; do
+        if [ -n "$d" ] && [ -f "$d/shell.qml" ]; then
+            (cd -- "$d" && pwd)
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Cargo.toml, next to shell.qml, is the one place the version is written
+version() {
+    d=$(find_shell_dir) && sed -n 's/^version = "\(.*\)"$/\1/p' "$d/Cargo.toml" 2>/dev/null
+}
+
 usage() {
     cat <<EOT
-$PROG $VERSION: screenshot tool for Hyprland (Quickshell)
+$PROG $(version): screenshot tool for Hyprland (Quickshell)
 
 Usage: $PROG [OPTIONS]
 
@@ -126,7 +148,7 @@ Other:
       --no-dmabuf      Set QS_DISABLE_DMABUF=1 (fixes a blank overlay on
                        Nvidia Vulkan)
       --dry-run        Print what would run, then exit
-  -V, --version        Show the version
+  -v, --version        Show the version
   -h, --help           Show this help
 
 Examples:
@@ -357,7 +379,7 @@ need_value() {
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--help) usage; exit 0 ;;
-        -V|--version) echo "$PROG $VERSION"; exit 0 ;;
+        -v|--version) echo "$PROG $(version)"; exit 0 ;;
         -m|--mode) need_value "$1" $#; set_mode "$2"; shift ;;
         --mode=*) set_mode "${1#*=}" ;;
         -r|--region) set_mode region ;;
@@ -413,24 +435,6 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ $# -eq 0 ] || die "unexpected argument '$1'"
-
-# Find the directory that holds shell.qml.
-find_shell_dir() {
-    self=$(readlink -f -- "$0" 2>/dev/null || printf '%s' "$0")
-    here=$(dirname -- "$self")
-    for d in \
-        "${QSS_DIR:-}" \
-        "$here/.." \
-        "${XDG_CONFIG_HOME:-${HOME:-}/.config}/quickshell/qsshot" \
-        /usr/share/qsshot \
-        /usr/local/share/qsshot; do
-        if [ -n "$d" ] && [ -f "$d/shell.qml" ]; then
-            (cd -- "$d" && pwd)
-            return 0
-        fi
-    done
-    return 1
-}
 
 shell_dir=$(find_shell_dir) || {
     echo "$PROG: cannot find shell.qml. Set QSS_DIR to the folder that contains it." >&2
