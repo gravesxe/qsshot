@@ -422,7 +422,7 @@ Save:
 Other:
   --no-dmabuf          fix a blank overlay on Nvidia Vulkan
   --dry-run            print what would run, then exit
-  -V, --version        show the version
+  -v, --version        show the version
   -h, --help           show the help
 ```
 
